@@ -1,0 +1,596 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../../lib/supabase/client'
+import { useAuth } from '../../app/providers'
+import {
+  Plus,
+  Search,
+  Trash2,
+  Receipt,
+  Pencil,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Sparkles,
+  Upload,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import { formatCurrency } from '../../shared/utils/currency'
+import { formatDate } from '../../shared/utils/date'
+import { useHousehold } from '../../shared/hooks/useHousehold'
+import { parseNaturalLanguageExpense } from '../../shared/utils/aiExpenseParser'
+import { parseExpensesCsv } from '../../shared/utils/csvImport'
+import { demoBankProvider } from '../../lib/banking/demoBankProvider'
+import { syncBankTransactionToExpense } from '../../lib/banking/sync'
+
+const PAGE_SIZE = 15
+
+const inputClass =
+  'w-full rounded-xl border border-light-outline-variant/50 bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 transition-colors duration-150 focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary'
+
+const primaryBtnClass =
+  'inline-flex items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
+
+const secondaryBtnClass =
+  'inline-flex items-center justify-center gap-gutter-sm rounded-full bg-light-surface-container-low px-gutter-lg py-2.5 font-label text-label-lg text-light-on-surface transition-colors duration-150 hover:bg-light-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-60'
+
+const iconBtnClass =
+  'inline-flex h-8 w-8 items-center justify-center rounded-full text-light-on-surface-variant transition-colors duration-150'
+
+const pagerBtnClass =
+  'inline-flex items-center gap-1 rounded-full bg-light-surface-container-low px-3 py-1.5 font-label text-label-md text-light-on-surface transition-colors duration-150 hover:bg-light-surface-container-high disabled:cursor-not-allowed disabled:opacity-50'
+
+export default function ExpensesPage() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const { householdId, household, isLoading: householdLoading } = useHousehold()
+  const [search, setSearch] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [minAmount, setMinAmount] = useState('')
+  const [maxAmount, setMaxAmount] = useState('')
+  const [page, setPage] = useState(1)
+  const [aiInput, setAiInput] = useState('')
+
+  const { data: householdCategories = [] } = useQuery({
+    queryKey: ['categories', householdId],
+    enabled: !!householdId,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('categories')
+        .select('id, name')
+        .eq('household_id', householdId!)
+        .order('sort_order')
+      return (data as Array<{ id: string; name: string }>) || []
+    },
+  })
+
+  const { data: bankAccounts = [] } = useQuery({
+    queryKey: ['bank-accounts', user?.id],
+    enabled: !!user?.id,
+    queryFn: async () => demoBankProvider.listAccounts(user!.id),
+  })
+  const spendableAccounts = (bankAccounts as any[]).filter((a) => a.bank_name !== 'UPI Imports')
+  const defaultBankId = spendableAccounts[0]?.id as string | undefined
+
+  const { data: expenses = [], isLoading: expensesLoading } = useQuery({
+    queryKey: ['expenses', householdId],
+    enabled: !!householdId,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('expenses')
+        .select('*, categories(name)')
+        .eq('household_id', householdId!)
+        .order('expense_date', { ascending: false })
+      return (data as any[]) || []
+    },
+  })
+
+  const isLoading = householdLoading || expensesLoading
+
+  const parsedAi = aiInput.trim() ? parseNaturalLanguageExpense(aiInput, householdCategories) : null
+
+  const aiQuickAddMutation = useMutation({
+    mutationFn: async () => {
+      if (!householdId || !user || !parsedAi || !parsedAi.amount) {
+        throw new Error('Include an amount, e.g. "Spent $25 on lunch"')
+      }
+      if (!defaultBankId) throw new Error('Add a bank account first (Bank Accounts). Expenses must be linked to a bank transaction.')
+      const txn = await demoBankProvider.createTransaction({
+        userId: user.id,
+        bankAccountId: defaultBankId,
+        description: parsedAi.description,
+        amount: parsedAi.amount,
+        txnType: 'DEBIT',
+        categoryName: parsedAi.suggestedCategoryName || 'Other',
+        txnDate: parsedAi.expense_date,
+      })
+      const res = await syncBankTransactionToExpense(user.id, txn)
+      if (res.status !== 'imported' || !res.expenseId) throw new Error(res.error || 'Failed to sync expense')
+      const rate = parsedAi.currency_code === 'USD' ? 1 : 0.85
+      if (parsedAi.currency_code !== 'USD') {
+        await (supabase.from('expenses') as any).update({ currency_code: parsedAi.currency_code, amount_base: parsedAi.amount * rate, exchange_rate: rate }).eq('id', res.expenseId)
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['expenses'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['budgets'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-transactions'] })
+      setAiInput('')
+      toast.success('Expense added and bank balance updated')
+    },
+    onError: (err: any) => toast.error(err.message || 'Could not add expense'),
+  })
+
+  const csvImportMutation = useMutation({
+    mutationFn: async (file: File) => {
+      if (!householdId || !user) throw new Error('No household')
+      if (!defaultBankId) throw new Error('Add a bank account first (Bank Accounts). CSV import must post to bank transaction history.')
+      const text = await file.text()
+      const rows = parseExpensesCsv(text, householdCategories)
+      if (rows.length === 0) throw new Error('No valid expense rows found in CSV (needs an Amount column)')
+      let imported = 0
+      for (const r of rows) {
+        const catName = householdCategories.find(c => c.id === r.category_id)?.name || 'Other'
+        const txn = await demoBankProvider.createTransaction({
+          userId: user.id,
+          bankAccountId: defaultBankId,
+          description: r.description || 'Imported expense',
+          amount: r.amount,
+          txnType: 'DEBIT',
+          categoryName: catName,
+          txnDate: r.expense_date,
+          externalTxnId: `csv_${r.expense_date}_${r.amount}_${imported}_${Math.random().toString(36).slice(2,7)}`,
+        })
+        await syncBankTransactionToExpense(user.id, txn)
+        imported++
+      }
+      return imported
+    },
+    onSuccess: (count) => {
+      queryClient.invalidateQueries({ queryKey: ['expenses'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['budgets'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-transactions'] })
+      toast.success(`Imported ${count} expenses into bank history with AI categorization`)
+    },
+    onError: (err: any) => toast.error(err.message || 'CSV import failed'),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: async (expense: any) => {
+      if (!user) throw new Error('Not authenticated')
+      if (expense.bank_transaction_id) {
+        await demoBankProvider.deleteTransaction(user.id, expense.bank_transaction_id)
+      } else {
+        const { error } = await supabase.from('expenses').delete().eq('id', expense.id)
+        if (error) throw error
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['expenses'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['budgets'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-transactions'] })
+      toast.success('Expense deleted and balance updated')
+    },
+    onError: (error: any) => toast.error(error.message || 'Failed to delete expense'),
+  })
+
+  const filtered = expenses.filter((e: any) => {
+    const matchesSearch = (e.description || '').toLowerCase().includes(search.toLowerCase())
+    const matchesCategory = categoryFilter === 'all' || e.category_id === categoryFilter
+    const matchesDateFrom = !dateFrom || e.expense_date >= dateFrom
+    const matchesDateTo = !dateTo || e.expense_date <= dateTo
+    const amount = Number(e.amount)
+    const matchesMin = !minAmount || amount >= Number(minAmount)
+    const matchesMax = !maxAmount || amount <= Number(maxAmount)
+    return matchesSearch && matchesCategory && matchesDateFrom && matchesDateTo && matchesMin && matchesMax
+  })
+
+  const categories = Array.from(
+    new Map(
+      expenses
+        .filter((e: any) => e.category_id && e.categories?.name)
+        .map((e: any) => [e.category_id, e.categories.name])
+    ).entries()
+  )
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+
+  const hasActiveFilters = Boolean(search || categoryFilter !== 'all' || dateFrom || dateTo || minAmount || maxAmount)
+
+  const clearFilters = () => {
+    setSearch('')
+    setCategoryFilter('all')
+    setDateFrom('')
+    setDateTo('')
+    setMinAmount('')
+    setMaxAmount('')
+    setPage(1)
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex flex-col gap-gutter-lg">
+        <div className="h-8 w-40 animate-pulse rounded-xl bg-light-surface-container-high" />
+        <div className="h-14 w-full max-w-md animate-pulse rounded-xl bg-light-surface-container-high" />
+        <div className="h-72 animate-pulse rounded-2xl bg-light-surface-container-lowest" />
+      </div>
+    )
+  }
+
+  if (!householdId) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-center">
+        <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-light-surface-container-low text-light-on-surface-variant">
+          <Plus className="h-8 w-8" aria-hidden="true" />
+        </div>
+        <h3 className="font-headline text-headline-sm text-light-on-surface">No household yet</h3>
+        <p className="mb-6 mt-1 font-body text-body-md text-light-on-surface-variant">
+          Create a household first to track expenses
+        </p>
+        <Link to="/household" className={primaryBtnClass}>
+          Create Household
+        </Link>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-gutter-lg">
+      {/* Page header */}
+      <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 className="font-headline text-headline-lg text-light-on-surface">Expenses</h1>
+          <p className="mt-gutter-xs font-body text-body-md text-light-on-surface-variant">
+            Manage your spending, filter transactions, or import bank statements.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          {household?.name && (
+            <span className="hidden items-center gap-gutter-xs rounded-full bg-light-surface-container-low px-3 py-1.5 font-label text-label-md text-light-on-surface-variant sm:inline-flex">
+              <span className="h-2 w-2 rounded-full bg-[#10B981]" aria-hidden="true" />
+              {household.name}
+            </span>
+          )}
+          <label className={`${secondaryBtnClass} cursor-pointer px-gutter-md py-2`}>
+            <Upload className="h-[18px] w-[18px]" aria-hidden="true" />
+            {csvImportMutation.isPending ? 'Importing...' : 'Import CSV'}
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              disabled={csvImportMutation.isPending}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) csvImportMutation.mutate(file)
+                e.target.value = ''
+              }}
+            />
+          </label>
+          <Link to="/expenses/new" className={`${primaryBtnClass} px-gutter-md py-2`}>
+            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
+            Add expense
+          </Link>
+        </div>
+      </div>
+
+      {/* Quick add natural language */}
+      <section
+        aria-label="Quick add expense"
+        className="flex flex-col gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-gutter-lg"
+      >
+        <div className="flex items-center gap-gutter-sm">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-light-secondary-container/70 text-light-on-secondary-container">
+            <Sparkles className="h-[18px] w-[18px]" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Quick add</h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              Describe an expense in plain language
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            aiQuickAddMutation.mutate()
+          }}
+          className="flex flex-col items-stretch gap-gutter-md sm:flex-row sm:items-center"
+        >
+          <div className="relative flex flex-1 items-center">
+            <Search
+              className="pointer-events-none absolute left-4 h-[18px] w-[18px] text-light-on-surface-variant"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              placeholder='e.g. "Spent $45 on Uber to airport yesterday"'
+              aria-label="Describe an expense in plain language"
+              value={aiInput}
+              onChange={(e) => setAiInput(e.target.value)}
+              className="w-full rounded-full border border-light-outline-variant/50 bg-light-surface-container-low py-2.5 pl-11 pr-gutter-lg font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 transition-colors duration-150 focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-1 focus:ring-light-primary"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={!parsedAi?.amount || aiQuickAddMutation.isPending || !defaultBankId}
+            className={`${primaryBtnClass} shrink-0`}
+          >
+            {aiQuickAddMutation.isPending ? 'Adding...' : 'Add expense'}
+          </button>
+        </form>
+
+        {parsedAi && (
+          <div className="flex flex-wrap items-center gap-gutter-sm font-body text-body-sm text-light-on-surface-variant">
+            <span className="rounded-full bg-light-secondary-container/50 px-2.5 py-1 font-label text-label-md text-light-on-secondary-container">
+              {parsedAi.amount ? formatCurrency(parsedAi.amount, parsedAi.currency_code) : 'No amount detected'}
+            </span>
+            <span className="rounded-full bg-light-surface-container-low px-2.5 py-1 font-label text-label-md text-light-on-surface">
+              {parsedAi.suggestedCategoryName || 'Uncategorized'} ({Math.round(parsedAi.confidence * 100)}% match)
+            </span>
+            <span className="rounded-full bg-light-surface-container-low px-2.5 py-1 font-label text-label-md text-light-on-surface-variant">
+              {parsedAi.expense_date}
+            </span>
+            <span className="truncate text-light-on-surface-variant">"{parsedAi.description}"</span>
+            {!defaultBankId && (
+              <span className="rounded-full bg-amber-50 px-2.5 py-1 font-label text-label-md text-amber-800 ring-1 ring-inset ring-amber-100">
+                Add a bank account first
+              </span>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Filter strip */}
+      <section
+        aria-label="Filter expenses"
+        className="grid grid-cols-1 items-center gap-gutter-md sm:grid-cols-2 lg:grid-cols-12"
+      >
+        <div className="relative flex items-center lg:col-span-4">
+          <Search
+            className="pointer-events-none absolute left-3.5 h-[18px] w-[18px] text-light-on-surface-variant"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            placeholder="Search expenses..."
+            aria-label="Search expenses"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setPage(1)
+            }}
+            className={`${inputClass} pl-10`}
+          />
+        </div>
+
+        <div className="lg:col-span-2">
+          <select
+            value={categoryFilter}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value)
+              setPage(1)
+            }}
+            aria-label="Filter by category"
+            className={inputClass}
+          >
+            <option value="all">All categories</option>
+            {categories.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="lg:col-span-2">
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => {
+              setDateFrom(e.target.value)
+              setPage(1)
+            }}
+            aria-label="From date"
+            title="From date"
+            className={inputClass}
+          />
+        </div>
+
+        <div className="lg:col-span-2">
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => {
+              setDateTo(e.target.value)
+              setPage(1)
+            }}
+            aria-label="To date"
+            title="To date"
+            className={inputClass}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-gutter-sm lg:col-span-2">
+          <input
+            type="number"
+            placeholder="Min"
+            value={minAmount}
+            onChange={(e) => {
+              setMinAmount(e.target.value)
+              setPage(1)
+            }}
+            aria-label="Minimum amount"
+            className={inputClass}
+          />
+          <input
+            type="number"
+            placeholder="Max"
+            value={maxAmount}
+            onChange={(e) => {
+              setMaxAmount(e.target.value)
+              setPage(1)
+            }}
+            aria-label="Maximum amount"
+            className={inputClass}
+          />
+        </div>
+      </section>
+
+      {hasActiveFilters && (
+        <div className="-mt-gutter-sm flex justify-end">
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 font-label text-label-md text-light-primary transition-colors duration-150 hover:bg-light-surface-container-low"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            Clear filters
+          </button>
+        </div>
+      )}
+
+      {/* Expenses table */}
+      <section aria-label="Expenses list" className="flex flex-col">
+        <div className="w-full overflow-x-auto rounded-2xl bg-light-surface-container-lowest">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-light-outline-variant/40">
+                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md text-light-on-surface-variant">
+                  Date
+                </th>
+                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md text-light-on-surface-variant">
+                  Description
+                </th>
+                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md text-light-on-surface-variant">
+                  Category
+                </th>
+                <th scope="col" className="px-gutter-lg py-3.5 text-right font-label text-label-md text-light-on-surface-variant">
+                  Amount
+                </th>
+                <th scope="col" className="px-gutter-lg py-3.5 text-right font-label text-label-md text-light-on-surface-variant">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant/25">
+              {paginated.map((expense: any) => (
+                <tr
+                  key={expense.id}
+                  className="transition-colors duration-150 hover:bg-light-surface-container-low/60"
+                >
+                  <td className="whitespace-nowrap px-gutter-lg py-4 font-body text-body-md tabular-nums text-light-on-surface-variant">
+                    {formatDate(expense.expense_date)}
+                  </td>
+                  <td className="px-gutter-lg py-4 font-body text-body-md text-light-on-surface">
+                    <div className="flex items-center gap-gutter-sm">
+                      <span className="font-label text-label-lg">{expense.description || 'No description'}</span>
+                      {expense.source === 'demo_bank' && (
+                        <span
+                          role="status"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-light-secondary-container/60 px-2.5 py-0.5 font-label text-label-md text-light-on-secondary-container"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-light-secondary" aria-hidden="true" />
+                          Demo Bank
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-gutter-lg py-4 font-body text-body-md text-light-on-surface-variant">
+                    {expense.categories?.name || 'Uncategorized'}
+                  </td>
+                  <td className="whitespace-nowrap px-gutter-lg py-4 text-right font-headline text-title-md tabular-nums text-light-on-surface">
+                    {formatCurrency(expense.amount, expense.currency_code)}
+                  </td>
+                  <td className="px-gutter-lg py-4 text-right">
+                    <div className="inline-flex items-center justify-end gap-gutter-xs">
+                      <Link
+                        to={`/expenses/${expense.id}/edit`}
+                        aria-label={`Edit ${expense.description || 'expense'}`}
+                        className={`${iconBtnClass} hover:bg-light-surface-container-high hover:text-light-on-surface`}
+                      >
+                        <Pencil className="h-[18px] w-[18px]" aria-hidden="true" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirm('Delete this expense? Linked bank balance will be recalculated.')) {
+                            deleteMutation.mutate(expense)
+                          }
+                        }}
+                        aria-label={`Delete ${expense.description || 'expense'}`}
+                        className={`${iconBtnClass} hover:bg-light-error-container hover:text-light-on-error-container`}
+                      >
+                        <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-gutter-lg py-14">
+                    <div className="flex flex-col items-center justify-center text-center">
+                      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-light-surface-container-low text-light-on-surface-variant">
+                        <Receipt className="h-6 w-6" aria-hidden="true" />
+                      </div>
+                      <p className="font-label text-label-lg text-light-on-surface">
+                        {hasActiveFilters ? 'No matching expenses' : 'No expenses yet'}
+                      </p>
+                      <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+                        {hasActiveFilters ? 'Try adjusting your filters.' : 'Add your first expense to get started.'}
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {filtered.length > PAGE_SIZE && (
+          <div className="mt-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm font-body text-body-sm text-light-on-surface-variant">
+            <span className="tabular-nums">
+              Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} of {filtered.length}
+            </span>
+            <div className="flex items-center gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                className={pagerBtnClass}
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                Prev
+              </button>
+              <span className="font-label text-label-md tabular-nums text-light-on-surface">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                className={pagerBtnClass}
+              >
+                Next
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
