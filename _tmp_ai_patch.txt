@@ -1,0 +1,95 @@
+﻿  const [coachInput, setCoachInput] = useState('')
+  const [coachMessages, setCoachMessages] = useState<Array<{ role: 'user' | 'ai'; text: string; meta?: string }>>([
+    {
+      role: 'ai',
+      text: 'Hi! I am your AI Financial Coach. I analyze your real expenses to show where your money goes and how to save more. Ask me anything.',
+      meta: 'Tip: try a quick action below',
+    },
+  ])
+  const [isCoachTyping, setIsCoachTyping] = useState(false)
+  const coachEndRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => { coachEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [coachMessages, isCoachTyping])
+
+  const currency = useMemo(() => detectCurrency(liveExpenses), [liveExpenses])
+  const now = new Date()
+  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+  const prevMonthKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`
+  const dayOfMonth = Math.max(1, now.getDate())
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+
+  const thisMonthExpenses = useMemo(() => liveExpenses.filter((e) => (e.expense_date || '').startsWith(currentMonthKey)), [liveExpenses, currentMonthKey])
+  const prevMonthExpenses = useMemo(() => liveExpenses.filter((e) => (e.expense_date || '').startsWith(prevMonthKey)), [liveExpenses, prevMonthKey])
+  const thisMonthTotal = thisMonthExpenses.reduce((s, e) => s + Number(e.amount), 0)
+  const prevMonthTotal = prevMonthExpenses.reduce((s, e) => s + Number(e.amount), 0)
+  const burnRate = thisMonthTotal / dayOfMonth
+  const projected30Day = burnRate * daysInMonth
+  const monthChange = pctChange(thisMonthTotal, prevMonthTotal)
+  const monthLabel = now.toLocaleString('en-US', { month: 'long', year: 'numeric' })
+
+  const catTotalsAll = useMemo(() => {
+    const map: Record<string, { sum: number; count: number }> = {}
+    liveExpenses.forEach((e) => {
+      const name = e.categories?.name || 'Uncategorized'
+      if (!map[name]) map[name] = { sum: 0, count: 0 }
+      map[name].sum += Number(e.amount)
+      map[name].count += 1
+    })
+    return map
+  }, [liveExpenses])
+
+  const catTotalsMonth = useMemo(() => {
+    const map: Record<string, { sum: number; count: number }> = {}
+    thisMonthExpenses.forEach((e) => {
+      const name = e.categories?.name || 'Uncategorized'
+      if (!map[name]) map[name] = { sum: 0, count: 0 }
+      map[name].sum += Number(e.amount)
+      map[name].count += 1
+    })
+    return map
+  }, [thisMonthExpenses])
+
+  const topCategories = useMemo(() => Object.entries(catTotalsMonth).map(([name, v]) => ({ name, ...v, pct: thisMonthTotal > 0 ? (v.sum / thisMonthTotal) * 100 : 0 })).sort((a, b) => b.sum - a.sum), [catTotalsMonth, thisMonthTotal])
+  const topCat = topCategories[0]
+  const topCatName = topCat?.name || 'Spending'
+  const topCatTotal = topCat?.sum || 0
+  const simulatedMonthlySave = (topCatTotal * cutPercent) / 100
+  const simulatedAnnualSave = simulatedMonthlySave * 12
+
+  const overallAvg = liveExpenses.length > 0 ? liveExpenses.reduce((s, e) => s + Number(e.amount), 0) / liveExpenses.length : 0
+  const discretionaryKw = ['shopping', 'food', 'dining', 'coffee', 'entertainment', 'subscription', 'snack', 'gift', 'uber', 'taxi', 'travel', 'game']
+  const anomalies = useMemo(() => {
+    return liveExpenses.filter((e) => {
+      const name = e.categories?.name || 'Uncategorized'
+      const stat = catTotalsAll[name]
+      const desc = `${e.description || ''} ${name}`.toLowerCase()
+      const amount = Number(e.amount)
+      if (stat && stat.count >= 2) return amount > (stat.sum / stat.count) * 1.8 && amount > 10
+      return amount > overallAvg * 1.6 || (discretionaryKw.some((k) => desc.includes(k)) && amount > overallAvg)
+    }).slice(0, 8)
+  }, [liveExpenses, catTotalsAll, overallAvg])
+
+  const biggestThisMonth = useMemo(() => [...thisMonthExpenses].sort((a, b) => Number(b.amount) - Number(a.amount)).slice(0, 3), [thisMonthExpenses])
+
+  const budgetRisks = useMemo(() => {
+    const today = now.toISOString().split('T')[0]
+    return budgets.map((b) => {
+      const spent = liveExpenses.filter((e) => e.category_id === b.category_id && e.expense_date >= b.period_start && e.expense_date <= b.period_end).reduce((s, e) => s + Number(e.amount), 0)
+      const limit = Number(b.amount) || 0
+      const pct = limit > 0 ? (spent / limit) * 100 : 0
+      const active = b.period_start <= today && b.period_end >= today
+      return { name: b.categories?.name || 'Overall', spent, limit, pct, active }
+    }).filter((b) => b.limit > 0).sort((a, b) => b.pct - a.pct)
+  }, [budgets, liveExpenses, now])
+
+  const overBudget = budgetRisks.filter((b) => b.pct >= 100)
+  const nearBudget = budgetRisks.filter((b) => b.pct >= 80 && b.pct < 100)
+  const topIncrease = useMemo(() => {
+    const prevMap: Record<string, number> = {}
+    prevMonthExpenses.forEach((e) => { const n = e.categories?.name || 'Uncategorized'; prevMap[n] = (prevMap[n] || 0) + Number(e.amount) })
+    const rows = topCategories.map((c) => ({ name: c.name, current: c.sum, prev: prevMap[c.name] || 0, delta: c.sum - (prevMap[c.name] || 0) }))
+      .filter((r) => r.prev > 0 && r.delta > 0)
+      .sort((a, b) => b.delta - a.delta)
+    return rows[0] || null
+  }, [topCategories, prevMonthExpenses])

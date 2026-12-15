@@ -224,7 +224,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.delete_demo_bank_transaction(
   p_user_id UUID,
-  p_transaction_id UUID
+  p_transaction_id UUID 
 ) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
