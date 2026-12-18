@@ -12,13 +12,69 @@ function makeExternalId() {
   return `demo_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function normalizeAccount(row: any): BankAccount {
+  const account = row || {};
+  const id = String(account.id || '');
+  const bankName = String(account.bank_name || 'Bank account');
+  return {
+    id,
+    user_id: String(account.user_id || ''),
+    household_id: account.household_id ? String(account.household_id) : null,
+    provider_name: String(account.provider_name || 'DEMO'),
+    bank_name: bankName,
+    account_type: account.account_type === 'current' ? 'current' : 'savings',
+    display_name: String(account.display_name || bankName),
+    account_number_masked: String(account.account_number_masked || ''),
+    currency_code: String(account.currency_code || 'INR'),
+    opening_balance: Number(account.opening_balance) || 0,
+    current_balance: Number(account.current_balance) || 0,
+    status: account.status === 'disconnected' ? 'disconnected' : 'connected_demo',
+    is_demo: account.is_demo !== false,
+    last_synced_at: account.last_synced_at ? String(account.last_synced_at) : null,
+    created_at: String(account.created_at || ''),
+  };
+}
+
+function normalizeTransaction(row: any): BankTransaction {
+  const txn = row || {};
+  const id = String(txn.id || '');
+  const status = txn.status === 'pending' || txn.status === 'failed' ? txn.status : 'posted';
+  return {
+    id,
+    user_id: String(txn.user_id || ''),
+    bank_account_id: String(txn.bank_account_id || ''),
+    external_txn_id: String(txn.external_txn_id || id || ''),
+    description: String(txn.description || 'Transaction'),
+    merchant_name: txn.merchant_name ? String(txn.merchant_name) : null,
+    amount: Number(txn.amount) || 0,
+    txn_type: txn.txn_type === 'CREDIT' ? 'CREDIT' : 'DEBIT',
+    category_name: txn.category_name ? String(txn.category_name) : 'Other',
+    txn_date: String(txn.txn_date || new Date().toISOString().slice(0, 10)),
+    status,
+    source: 'DEMO_BANK',
+    created_at: String(txn.created_at || ''),
+  } as BankTransaction;
+}
+
+function normalizeImport(row: any): BankTransactionImport {
+  const item = row || {};
+  return {
+    id: String(item.id || ''),
+    user_id: String(item.user_id || ''),
+    bank_transaction_id: String(item.bank_transaction_id || ''),
+    expense_id: item.expense_id ? String(item.expense_id) : null,
+    import_status: (['imported', 'excluded', 'failed'].includes(item.import_status) ? item.import_status : 'pending_review') as BankTransactionImport['import_status'],
+    error_message: item.error_message ? String(item.error_message) : null,
+  };
+}
+
 export class DemoBankProvider implements BankDataProvider {
   readonly name = 'demo' as const;
 
   async listAccounts(userId: string): Promise<BankAccount[]> {
     const { data, error } = await supabase.from('bank_accounts').select('*').eq('user_id', userId).eq('is_demo', true).order('created_at', { ascending: false });
     if (error) throw error;
-    return (data as any[]) as BankAccount[];
+    return ((data as any[]) || []).filter((row) => row?.id).map(normalizeAccount);
   }
 
   async createDemoAccount(input: CreateDemoAccountInput): Promise<BankAccount> {
@@ -40,7 +96,7 @@ export class DemoBankProvider implements BankDataProvider {
     };
     const { data, error } = await (supabase.from('bank_accounts') as any).insert(payload).select('*').single();
     if (error) throw error;
-    return data as BankAccount;
+    return normalizeAccount(data);
   }
 
   async deleteAccount(userId: string, accountId: string): Promise<void> {
@@ -59,13 +115,13 @@ export class DemoBankProvider implements BankDataProvider {
     if (accountId) q = q.eq('bank_account_id', accountId);
     const { data, error } = await q;
     if (error) throw error;
-    return (data as any[]) as BankTransaction[];
+    return ((data as any[]) || []).filter((row) => row?.id).map(normalizeTransaction);
   }
 
   async listImports(userId: string): Promise<BankTransactionImport[]> {
     const { data, error } = await supabase.from('bank_transaction_imports').select('*').eq('user_id', userId);
     if (error) throw error;
-    return (data as any[]) as BankTransactionImport[];
+    return ((data as any[]) || []).filter((row) => row?.id).map(normalizeImport);
   }
 
   async createTransaction(input: CreateDemoTxnInput): Promise<BankTransaction> {
@@ -82,7 +138,7 @@ export class DemoBankProvider implements BankDataProvider {
       p_merchant_name: input.merchantName ?? null,
     });
     if (error) throw error;
-    return data as BankTransaction;
+    return normalizeTransaction(data);
   }
 
   async updateTransaction(userId: string, txnId: string, patch: Partial<CreateDemoTxnInput>): Promise<BankTransaction> {
@@ -101,7 +157,7 @@ export class DemoBankProvider implements BankDataProvider {
       p_merchant_name: patch.merchantName ?? t.merchant_name,
     });
     if (error) throw error;
-    return data as BankTransaction;
+    return normalizeTransaction(data);
   }
 
   async deleteTransaction(userId: string, txnId: string): Promise<void> {

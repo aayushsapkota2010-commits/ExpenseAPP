@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
 import { useAuth } from '../../app/providers'
+import { useHousehold } from '../../shared/hooks/useHousehold'
 import {
   BarChart3,
   AlertCircle,
@@ -17,6 +18,8 @@ import { Button } from '../../shared/components/ui/button'
 import { formatCurrency } from '../../shared/utils/currency'
 import { formatDate } from '../../shared/utils/date'
 import { formatNumber } from '../../shared/utils/formatters'
+import BankAccountLabel from '../../shared/components/BankAccountLabel'
+import { demoBankProvider } from '../../lib/banking/demoBankProvider'
 
 type RecentExpense = {
   id: string
@@ -25,6 +28,7 @@ type RecentExpense = {
   currency_code?: string
   expense_date: string
   source?: string | null
+  bank_transaction_id?: string | null
   categories?: { name?: string } | null
 }
 
@@ -67,6 +71,13 @@ const greeting =
 const todayLabel = formatDate(bootTime)
 const monthLabel = bootTime.toLocaleString('en-US', { month: 'long' })
 
+function localDateKey(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 const quickActions = [
   {
     to: '/expenses/new',
@@ -92,38 +103,42 @@ const quickActions = [
 ]
 
 export default function DashboardPage() {
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
+  const { householdId, isLoading: householdLoading } = useHousehold()
+  const userId = user?.id
 
-  const { data: bankBalance = 0 } = useQuery({
-    queryKey: ['dashboard', 'bank-balance'],
-    queryFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return 0
-      const { data } = await (supabase.from('bank_accounts') as any).select('current_balance, bank_name').eq('user_id', user.id)
-      // Exclude the synthetic UPI import container from "real" balance.
-      return ((data as any[]) || []).filter(a => a.bank_name !== 'UPI Imports').reduce((s, a) => s + Number(a.current_balance || 0), 0)
-    },
+  const { data: bankAccounts = [], isLoading: bankAccountsLoading } = useQuery({
+    queryKey: ['bank-accounts', userId],
+    enabled: !!userId,
+    queryFn: () => demoBankProvider.listAccounts(userId!),
   })
 
-  const { data: stats, isLoading } = useQuery({
-    queryKey: ['dashboard', 'stats'],
+  const { data: bankTransactions = [], isLoading: bankTransactionsLoading } = useQuery({
+    queryKey: ['bank-transactions', userId],
+    enabled: !!userId,
+    queryFn: () => demoBankProvider.listTransactions(userId!),
+  })
+
+  const bankBalance = (bankAccounts as any[])
+    .filter((account) => account.bank_name !== 'UPI Imports')
+    .reduce((sum, account) => sum + Number(account.current_balance || 0), 0)
+
+  const accountById = new Map((bankAccounts as any[]).map((account) => [account.id, account]))
+  const accountByTransaction = new Map<string, any>()
+  for (const txn of bankTransactions as any[]) {
+    const account = accountById.get(txn.bank_account_id)
+    if (account) accountByTransaction.set(txn.id, account)
+  }
+
+  const { data: stats, isLoading: statsLoading } = useQuery({
+    queryKey: ['dashboard', 'stats', userId, householdId],
+    enabled: !!userId && !!householdId,
     queryFn: async (): Promise<DashboardStats> => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user) return emptyStats
+      if (!userId || !householdId) return emptyStats
 
       const now = new Date()
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
-
-      const { data: members } = (await supabase
-        .from('household_members')
-        .select('household_id')
-        .eq('user_id', (user as any)?.id)
-        .maybeSingle()) as any
-
-      const householdId = members?.household_id ? String(members.household_id) : undefined
-      if (!householdId) return emptyStats
+      const monthStart = localDateKey(new Date(now.getFullYear(), now.getMonth(), 1))
+      const monthEnd = localDateKey(new Date(now.getFullYear(), now.getMonth() + 1, 0))
 
       const { data: budgets } = await supabase
         .from('budgets')
@@ -137,14 +152,15 @@ export default function DashboardPage() {
 
       const { data: recent } = await supabase
         .from('expenses')
-        .select('id, description, amount, currency_code, expense_date, source, categories(name)')
+        .select('id, description, amount, currency_code, expense_date, source, bank_transaction_id, categories(name)')
         .eq('household_id', householdId)
         .order('expense_date', { ascending: false })
+        .order('created_at', { ascending: false })
         .limit(5)
 
       const expenseRows = (expenses as Array<{ amount: number; expense_date: string; category_id?: string | null }>) || []
       const totalAmount = expenseRows.reduce((sum, e) => sum + Number(e.amount), 0)
-      const monthlyRows = expenseRows.filter((e) => e.expense_date >= monthStart)
+      const monthlyRows = expenseRows.filter((e) => e.expense_date >= monthStart && e.expense_date <= monthEnd)
       const monthlyAmount = monthlyRows.reduce((sum, e) => sum + Number(e.amount), 0)
       const burnPace = monthlyAmount / Math.max(1, now.getDate())
 
@@ -179,6 +195,13 @@ export default function DashboardPage() {
       }
     },
   })
+
+  const isLoading =
+    authLoading ||
+    householdLoading ||
+    (!!userId &&
+      !!householdId &&
+      (statsLoading || bankAccountsLoading || bankTransactionsLoading))
 
   if (isLoading) return <DashboardSkeleton />
 
@@ -418,6 +441,9 @@ export default function DashboardPage() {
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">
                       Category
                     </th>
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">
+                      Paid from
+                    </th>
                     <th scope="col" className="py-3 pl-gutter-md text-right font-label text-label-md text-light-on-surface-variant">
                       Amount
                     </th>
@@ -434,20 +460,29 @@ export default function DashboardPage() {
                       </td>
                       <td className="px-gutter-md py-3.5 text-light-on-surface">
                         <div className="flex items-center gap-gutter-sm">
-                          <span className="font-label text-label-lg">{expense.description || 'No description'}</span>
-                          {expense.source === 'demo_bank' && (
-                            <span
-                              role="status"
-                              className="inline-flex items-center gap-1.5 rounded-full bg-light-secondary-container/60 px-2.5 py-0.5 font-label text-label-md text-light-on-secondary-container"
-                            >
-                              <span className="h-1.5 w-1.5 rounded-full bg-light-secondary" aria-hidden="true" />
-                              Demo Bank
-                            </span>
-                          )}
+                          <span className="font-label text-label-lg">{(expense.description || 'No description').replace(/^\[Demo Bank\]\s*/i, '')}</span>
+                          {(() => {
+                            const bankName = expense.source === 'demo_bank' && expense.bank_transaction_id ? accountByTransaction.get(expense.bank_transaction_id)?.bank_name : null
+                            return bankName ? (
+                              <span
+                                role="status"
+                                className="inline-flex items-center gap-1.5 rounded-full bg-light-secondary-container/60 px-2.5 py-0.5 font-label text-label-md text-light-on-secondary-container"
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-light-secondary" aria-hidden="true" />
+                                {bankName}
+                              </span>
+                            ) : null
+                          })()}
                         </div>
                       </td>
                       <td className="px-gutter-md py-3.5 font-body text-body-md text-light-on-surface-variant">
                         {expense.categories?.name || 'Uncategorized'}
+                      </td>
+                      <td className="px-gutter-md py-3.5">
+                        <BankAccountLabel
+                          account={expense.bank_transaction_id ? accountByTransaction.get(expense.bank_transaction_id) ?? null : null}
+                          linked={Boolean(expense.bank_transaction_id) || expense.source === 'demo_bank'}
+                        />
                       </td>
                       <td className="whitespace-nowrap py-3.5 pl-gutter-md text-right font-headline text-title-md tabular-nums text-light-on-surface">
                         {formatCurrency(expense.amount, expense.currency_code)}

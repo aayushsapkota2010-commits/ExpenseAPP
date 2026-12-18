@@ -3,7 +3,7 @@ import type { BankTransaction, FinancialSummary } from './types';
 type TxnLike = Pick<BankTransaction, 'id' | 'description' | 'amount' | 'txn_type' | 'category_name' | 'txn_date' | 'merchant_name'> & { status?: string };
 
 function round2(n: number) { return Math.round((n + Number.EPSILON) * 100) / 100; }
-function monthKey(d: string) { return d.slice(0, 7); }
+function monthKey(d: string) { return String(d || '').slice(0, 7); }
 
 export function computeFinancialSummary(transactions: TxnLike[], currentBalance: number, now = new Date()): FinancialSummary {
   const curKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -54,7 +54,7 @@ export function computeFinancialSummary(transactions: TxnLike[], currentBalance:
   // recurring candidates: same merchant/description+amount appearing >=2 times
   const recMap = new Map<string, { name: string; amount: number; count: number }>();
   for (const t of transactions.filter(t=>t.txn_type==='DEBIT')) {
-    const name = (t.merchant_name || t.description).trim().toLowerCase();
+    const name = String(t.merchant_name || t.description || 'Transaction').trim().toLowerCase();
     const key = `${name}|${Number(t.amount).toFixed(0)}`;
     const prevEntry = recMap.get(key);
     if (prevEntry) prevEntry.count += 1;

@@ -54,7 +54,7 @@ export async function syncBankTransactionToExpense(userId: string, txn: BankTran
       category_id: categoryId ?? undefined,
       amount: Number(txn.amount),
       amount_base: Number(txn.amount),
-      description: `[Demo Bank] ${txn.description}`,
+      description: txn.description || txn.merchant_name || 'Bank transaction',
       expense_date: txn.txn_date,
       source: 'demo_bank',
     }).eq('id', (existingExp as any).id).eq('user_id', userId);
@@ -83,7 +83,7 @@ export async function syncBankTransactionToExpense(userId: string, txn: BankTran
     currency_code: 'INR',
     amount_base: Number(txn.amount),
     exchange_rate: 1,
-    description: `[Demo Bank] ${txn.description}`,
+    description: txn.description || txn.merchant_name || 'Bank transaction',
     expense_date: txn.txn_date,
     is_recurring: false,
     source: 'demo_bank',

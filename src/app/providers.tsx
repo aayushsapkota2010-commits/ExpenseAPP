@@ -109,6 +109,9 @@ function RealtimeSync() {
   useEffect(() => {
     const invalidateAll = () => {
       void qc.invalidateQueries({ queryKey: ['dashboard'] })
+      void qc.invalidateQueries({ queryKey: ['household'] })
+      void qc.invalidateQueries({ queryKey: ['household-members'] })
+      void qc.invalidateQueries({ queryKey: ['household-invitations'] })
       void qc.invalidateQueries({ queryKey: ['expenses'] })
       void qc.invalidateQueries({ queryKey: ['budgets'] })
       void qc.invalidateQueries({ queryKey: ['bank-accounts'] })
@@ -125,6 +128,8 @@ function RealtimeSync() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bank_transactions' }, invalidateAll)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bank_accounts' }, invalidateAll)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bank_transaction_imports' }, invalidateAll)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'household_members' }, invalidateAll)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'household_invitations' }, invalidateAll)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'budgets' }, invalidateAll)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, invalidateAll)
       .subscribe()

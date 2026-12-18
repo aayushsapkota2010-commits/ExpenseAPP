@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
@@ -18,11 +18,21 @@ import {
 import { toast } from 'sonner'
 import { formatCurrency } from '../../shared/utils/currency'
 import { formatDate } from '../../shared/utils/date'
+import BankAccountLabel from '../../shared/components/BankAccountLabel'
+import { formatMaskedAccountNumber } from '../../shared/utils/bankAccounts'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { parseNaturalLanguageExpense } from '../../shared/utils/aiExpenseParser'
 import { parseExpensesCsv } from '../../shared/utils/csvImport'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
 import { syncBankTransactionToExpense } from '../../lib/banking/sync'
+
+function monthRange(month: string | null | undefined) {
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) return null
+  const [y, m] = month.split('-').map(Number)
+  const start = `${month}-01`
+  const end = new Date(y, m, 0).toISOString().slice(0, 10)
+  return { start, end }
+}
 
 const PAGE_SIZE = 15
 
@@ -44,9 +54,10 @@ const pagerBtnClass =
 export default function ExpensesPage() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const { householdId, household, isLoading: householdLoading } = useHousehold()
+  const { householdId, household, isLoading: householdLoading, isViewingShared, sharedView } = useHousehold()
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
+  const [accountFilter, setAccountFilter] = useState('all')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [minAmount, setMinAmount] = useState('')
@@ -75,15 +86,40 @@ export default function ExpensesPage() {
   const spendableAccounts = (bankAccounts as any[]).filter((a) => a.bank_name !== 'UPI Imports')
   const defaultBankId = spendableAccounts[0]?.id as string | undefined
 
+  const { data: bankTransactions = [] } = useQuery({
+    queryKey: ['bank-transactions', user?.id],
+    enabled: !!user?.id,
+    queryFn: () => demoBankProvider.listTransactions(user!.id),
+  })
+
+  const accountById = useMemo(
+    () => new Map((bankAccounts as any[]).map((account) => [account.id, account])),
+    [bankAccounts]
+  )
+  const accountByTransaction = useMemo(() => {
+    const map = new Map<string, any>()
+    for (const txn of bankTransactions as any[]) {
+      const account = accountById.get(txn.bank_account_id)
+      if (account) map.set(txn.id, account)
+    }
+    return map
+  }, [bankTransactions, accountById])
+  const accountForExpense = (expense: any) =>
+    expense.bank_transaction_id ? accountByTransaction.get(expense.bank_transaction_id) ?? null : null
+
+  const sharedRange = isViewingShared ? monthRange(sharedView?.month) : null
   const { data: expenses = [], isLoading: expensesLoading } = useQuery({
-    queryKey: ['expenses', householdId],
+    queryKey: ['expenses', householdId, isViewingShared ? (sharedView?.month || 'all') : 'own'],
     enabled: !!householdId,
     queryFn: async () => {
-      const { data } = await supabase
+      let q = supabase
         .from('expenses')
         .select('*, categories(name)')
         .eq('household_id', householdId!)
         .order('expense_date', { ascending: false })
+      if (sharedRange) q = q.gte('expense_date', sharedRange.start).lte('expense_date', sharedRange.end)
+      const { data, error } = await q
+      if (error) throw error
       return (data as any[]) || []
     },
   })
@@ -186,12 +222,17 @@ export default function ExpensesPage() {
   const filtered = expenses.filter((e: any) => {
     const matchesSearch = (e.description || '').toLowerCase().includes(search.toLowerCase())
     const matchesCategory = categoryFilter === 'all' || e.category_id === categoryFilter
+    const account = accountForExpense(e)
+    const matchesAccount =
+      accountFilter === 'all' ||
+      (accountFilter === 'manual' && !e.bank_transaction_id) ||
+      (accountFilter !== 'manual' && account?.id === accountFilter)
     const matchesDateFrom = !dateFrom || e.expense_date >= dateFrom
     const matchesDateTo = !dateTo || e.expense_date <= dateTo
     const amount = Number(e.amount)
     const matchesMin = !minAmount || amount >= Number(minAmount)
     const matchesMax = !maxAmount || amount <= Number(maxAmount)
-    return matchesSearch && matchesCategory && matchesDateFrom && matchesDateTo && matchesMin && matchesMax
+    return matchesSearch && matchesCategory && matchesAccount && matchesDateFrom && matchesDateTo && matchesMin && matchesMax
   })
 
   const categories = Array.from(
@@ -206,11 +247,12 @@ export default function ExpensesPage() {
   const currentPage = Math.min(page, totalPages)
   const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
 
-  const hasActiveFilters = Boolean(search || categoryFilter !== 'all' || dateFrom || dateTo || minAmount || maxAmount)
+  const hasActiveFilters = Boolean(search || categoryFilter !== 'all' || accountFilter !== 'all' || dateFrom || dateTo || minAmount || maxAmount)
 
   const clearFilters = () => {
     setSearch('')
     setCategoryFilter('all')
+    setAccountFilter('all')
     setDateFrom('')
     setDateTo('')
     setMinAmount('')
@@ -254,6 +296,12 @@ export default function ExpensesPage() {
           <p className="mt-gutter-xs font-body text-body-md text-light-on-surface-variant">
             Manage your spending, filter transactions, or import bank statements.
           </p>
+          {isViewingShared && (
+            <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-light-primary-container/20 px-3 py-1 font-label text-label-md text-light-on-surface">
+              <span className="h-1.5 w-1.5 rounded-full bg-light-primary" aria-hidden="true" />
+              Viewing shared household{household?.name ? `: ${household.name}` : ''}{sharedView?.month ? ` (${sharedView.month})` : ''} — read-only, your data unchanged
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-gutter-sm">
           {household?.name && (
@@ -262,29 +310,34 @@ export default function ExpensesPage() {
               {household.name}
             </span>
           )}
-          <label className={`${secondaryBtnClass} cursor-pointer px-gutter-md py-2`}>
-            <Upload className="h-[18px] w-[18px]" aria-hidden="true" />
-            {csvImportMutation.isPending ? 'Importing...' : 'Import CSV'}
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              disabled={csvImportMutation.isPending}
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) csvImportMutation.mutate(file)
-                e.target.value = ''
-              }}
-            />
-          </label>
-          <Link to="/expenses/new" className={`${primaryBtnClass} px-gutter-md py-2`}>
-            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
-            Add expense
-          </Link>
+          {!isViewingShared && (
+            <>
+              <label className={`${secondaryBtnClass} cursor-pointer px-gutter-md py-2`}>
+                <Upload className="h-[18px] w-[18px]" aria-hidden="true" />
+                {csvImportMutation.isPending ? 'Importing...' : 'Import CSV'}
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  className="hidden"
+                  disabled={csvImportMutation.isPending}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) csvImportMutation.mutate(file)
+                    e.target.value = ''
+                  }}
+                />
+              </label>
+              <Link to="/expenses/new" className={`${primaryBtnClass} px-gutter-md py-2`}>
+                <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
+                Add expense
+              </Link>
+            </>
+          )}
         </div>
       </div>
 
       {/* Quick add natural language */}
+      {!isViewingShared && (
       <section
         aria-label="Quick add expense"
         className="flex flex-col gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-gutter-lg"
@@ -351,6 +404,7 @@ export default function ExpensesPage() {
           </div>
         )}
       </section>
+      )}
 
       {/* Filter strip */}
       <section
@@ -448,8 +502,31 @@ export default function ExpensesPage() {
         </div>
       </section>
 
-      {hasActiveFilters && (
-        <div className="-mt-gutter-sm flex justify-end">
+      <section aria-label="Filter by bank account" className="flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          <label htmlFor="accountFilter" className="font-label text-label-md text-light-on-surface-variant">
+            Paid from
+          </label>
+          <select
+            id="accountFilter"
+            value={accountFilter}
+            onChange={(e) => {
+              setAccountFilter(e.target.value)
+              setPage(1)
+            }}
+            aria-label="Filter by bank account"
+            className={`${inputClass} w-auto min-w-[220px]`}
+          >
+            <option value="all">All bank accounts</option>
+            <option value="manual">Manual · no bank debit</option>
+            {bankAccounts.map((account: any) => (
+              <option key={account.id} value={account.id}>
+                {account.display_name} · {account.bank_name} · {formatMaskedAccountNumber(account.account_number_masked)}
+              </option>
+            ))}
+          </select>
+        </div>
+        {hasActiveFilters && (
           <button
             type="button"
             onClick={clearFilters}
@@ -458,8 +535,8 @@ export default function ExpensesPage() {
             <X className="h-3.5 w-3.5" aria-hidden="true" />
             Clear filters
           </button>
-        </div>
-      )}
+        )}
+      </section>
 
       {/* Expenses table */}
       <section aria-label="Expenses list" className="flex flex-col">
@@ -475,6 +552,9 @@ export default function ExpensesPage() {
                 </th>
                 <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md text-light-on-surface-variant">
                   Category
+                </th>
+                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md text-light-on-surface-variant">
+                  Paid from
                 </th>
                 <th scope="col" className="px-gutter-lg py-3.5 text-right font-label text-label-md text-light-on-surface-variant">
                   Amount
@@ -495,14 +575,14 @@ export default function ExpensesPage() {
                   </td>
                   <td className="px-gutter-lg py-4 font-body text-body-md text-light-on-surface">
                     <div className="flex items-center gap-gutter-sm">
-                      <span className="font-label text-label-lg">{expense.description || 'No description'}</span>
-                      {expense.source === 'demo_bank' && (
+                      <span className="font-label text-label-lg">{(expense.description || 'No description').replace(/^\[Demo Bank\]\s*/i, '')}</span>
+                      {expense.source === 'demo_bank' && accountForExpense(expense)?.bank_name && (
                         <span
                           role="status"
                           className="inline-flex items-center gap-1.5 rounded-full bg-light-secondary-container/60 px-2.5 py-0.5 font-label text-label-md text-light-on-secondary-container"
                         >
                           <span className="h-1.5 w-1.5 rounded-full bg-light-secondary" aria-hidden="true" />
-                          Demo Bank
+                          {accountForExpense(expense).bank_name}
                         </span>
                       )}
                     </div>
@@ -510,38 +590,48 @@ export default function ExpensesPage() {
                   <td className="px-gutter-lg py-4 font-body text-body-md text-light-on-surface-variant">
                     {expense.categories?.name || 'Uncategorized'}
                   </td>
+                  <td className="px-gutter-lg py-4">
+                    <BankAccountLabel
+                      account={accountForExpense(expense)}
+                      linked={Boolean(expense.bank_transaction_id) || expense.source === 'demo_bank'}
+                    />
+                  </td>
                   <td className="whitespace-nowrap px-gutter-lg py-4 text-right font-headline text-title-md tabular-nums text-light-on-surface">
                     {formatCurrency(expense.amount, expense.currency_code)}
                   </td>
                   <td className="px-gutter-lg py-4 text-right">
-                    <div className="inline-flex items-center justify-end gap-gutter-xs">
-                      <Link
-                        to={`/expenses/${expense.id}/edit`}
-                        aria-label={`Edit ${expense.description || 'expense'}`}
-                        className={`${iconBtnClass} hover:bg-light-surface-container-high hover:text-light-on-surface`}
-                      >
-                        <Pencil className="h-[18px] w-[18px]" aria-hidden="true" />
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (confirm('Delete this expense? Linked bank balance will be recalculated.')) {
-                            deleteMutation.mutate(expense)
-                          }
-                        }}
-                        aria-label={`Delete ${expense.description || 'expense'}`}
-                        className={`${iconBtnClass} hover:bg-light-error-container hover:text-light-on-error-container`}
-                      >
-                        <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
-                      </button>
-                    </div>
+                    {isViewingShared ? (
+                      <span className="font-label text-label-md text-light-on-surface-variant">View only</span>
+                    ) : (
+                      <div className="inline-flex items-center justify-end gap-gutter-xs">
+                        <Link
+                          to={`/expenses/${expense.id}/edit`}
+                          aria-label={`Edit ${expense.description || 'expense'}`}
+                          className={`${iconBtnClass} hover:bg-light-surface-container-high hover:text-light-on-surface`}
+                        >
+                          <Pencil className="h-[18px] w-[18px]" aria-hidden="true" />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm('Delete this expense? Linked bank balance will be recalculated.')) {
+                              deleteMutation.mutate(expense)
+                            }
+                          }}
+                          aria-label={`Delete ${expense.description || 'expense'}`}
+                          className={`${iconBtnClass} hover:bg-light-error-container hover:text-light-on-error-container`}
+                        >
+                          <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
 
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-gutter-lg py-14">
+                  <td colSpan={6} className="px-gutter-lg py-14">
                     <div className="flex flex-col items-center justify-center text-center">
                       <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-light-surface-container-low text-light-on-surface-variant">
                         <Receipt className="h-6 w-6" aria-hidden="true" />

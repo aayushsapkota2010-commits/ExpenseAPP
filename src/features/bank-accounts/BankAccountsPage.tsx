@@ -24,9 +24,10 @@ import { computeFinancialSummary, formatINR } from '../../lib/banking/analytics'
 import { syncAllPendingImports, syncBankTransactionToExpense } from '../../lib/banking/sync'
 import { cn } from '../../shared/components/ui/button'
 import { parseUpiSmsDump } from '../../lib/upi/parseUpiSms'
-import { ensureUpiImportAccount, importUpiTransactions } from '../../lib/upi/importUpiTransactions'
+import { importUpiTransactions } from '../../lib/upi/importUpiTransactions'
 import type { UpiSourceApp } from '../../lib/upi/types'
 import { getBankLogo, getUpiLogo } from '../../shared/utils/brandLogos'
+import BankAccountLabel from '../../shared/components/BankAccountLabel'
 
 const DEFAULT_CATS = ['Income', 'Food & Dining', 'Bills & Utilities', 'Shopping', 'Transportation', 'Entertainment', 'Other']
 const UPI_APPS: Array<{ id: UpiSourceApp; label: string; short: string; bg: string; fg: string }> = [
@@ -48,6 +49,16 @@ const BANK_BRANDS: Record<string, { short: string; bg: string; fg: string }> = {
 
 function getBankBrand(name: string) {
   return BANK_BRANDS[name] || { short: name.slice(0, 1).toUpperCase() || 'B', bg: '#EEF2F6', fg: '#344054' }
+}
+
+function safeNumber(value: unknown) {
+  const number = Number(value)
+  return Number.isFinite(number) ? number : 0
+}
+
+function shortExternalId(value: unknown) {
+  const text = String(value || '').trim()
+  return text ? text.slice(0, 18) : 'manual'
 }
 
 function BrandMark({ short, bg, fg, size = 28 }: { short: string; bg: string; fg: string; size?: number }) {
@@ -164,8 +175,12 @@ export default function BankAccountsPage() {
   }, [householdCategories])
 
   const balanceAccounts = visibleAccounts
-  const summary = useMemo(() => computeFinancialSummary(transactions as any, balanceAccounts.reduce((s, a) => s + Number(a.current_balance || 0), 0)), [transactions, balanceAccounts])
+  const summary = useMemo(() => computeFinancialSummary(transactions as any, balanceAccounts.reduce((s, a) => s + safeNumber(a.current_balance), 0)), [transactions, balanceAccounts])
   const importByTxn = useMemo(() => new Map((imports as any[]).map((i) => [i.bank_transaction_id, i])), [imports])
+  const accountById = useMemo(
+    () => new Map((accounts as BankAccount[]).map((account) => [account.id, account])),
+    [accounts]
+  )
 
   const refresh = async () => {
     await Promise.all([
@@ -282,7 +297,7 @@ export default function BankAccountsPage() {
 
   const filtered = (transactions as BankTransaction[]).filter((t) => {
     const q = filter.q.toLowerCase().trim()
-    const matchQ = !q || t.description.toLowerCase().includes(q) || (t.merchant_name || '').toLowerCase().includes(q)
+    const matchQ = !q || String(t.description || '').toLowerCase().includes(q) || String(t.merchant_name || '').toLowerCase().includes(q)
     const matchType = filter.type === 'all' || t.txn_type === filter.type
     const matchCat = filter.category === 'all' || (t.category_name || 'Other') === filter.category
     const matchAcc = filter.account === 'all' || t.bank_account_id === filter.account
@@ -459,7 +474,7 @@ export default function BankAccountsPage() {
               </div>
 
               <p className="font-headline text-headline-md tabular-nums text-light-on-surface">
-                {isUpiTracker ? 'Imported history' : formatINR(Number(a.current_balance))}
+                {isUpiTracker ? 'Imported history' : formatINR(safeNumber(a.current_balance))}
               </p>
 
               <div className="flex items-center gap-1.5">
@@ -539,6 +554,17 @@ export default function BankAccountsPage() {
               <option value="all">All categories</option>
               {categoryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
+            <select
+              value={filter.account}
+              onChange={(e) => setFilter((f) => ({ ...f, account: e.target.value }))}
+              className={filterClass}
+              aria-label="Filter by bank account"
+            >
+              <option value="all">All accounts</option>
+              {accounts.map((a: BankAccount) => (
+                <option key={a.id} value={a.id}>{a.display_name} · {a.bank_name}</option>
+              ))}
+            </select>
           </div>
 
           <div className="w-full overflow-x-auto rounded-xl bg-light-surface-container-lowest">
@@ -547,6 +573,7 @@ export default function BankAccountsPage() {
                 <tr className="border-b border-light-outline-variant/40">
                   <th scope="col" className="whitespace-nowrap py-2.5 pr-3 font-label text-label-md text-light-on-surface-variant">Date</th>
                   <th scope="col" className="px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Description</th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Account</th>
                   <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Category</th>
                   <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Type</th>
                   <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Sync</th>
@@ -564,9 +591,12 @@ export default function BankAccountsPage() {
                         <div className="flex flex-col">
                           <span className="font-label text-label-lg">{t.description}</span>
                           <span className="font-body text-body-sm text-light-on-surface-variant">
-                            {t.merchant_name || 'Demo merchant'} · {t.external_txn_id.slice(0, 18)}…
+                            {t.merchant_name || 'Demo merchant'} · {shortExternalId(t.external_txn_id)}
                           </span>
                         </div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        <BankAccountLabel account={accountById.get(t.bank_account_id) ?? null} linked />
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 font-body text-body-md text-light-on-surface-variant">{t.category_name || 'Other'}</td>
                       <td className="whitespace-nowrap px-3 py-3">
@@ -581,7 +611,7 @@ export default function BankAccountsPage() {
                           t.txn_type === 'CREDIT' ? 'text-light-secondary' : 'text-light-on-surface'
                         )}
                       >
-                        {t.txn_type === 'CREDIT' ? '+' : '-'}{formatINR(Number(t.amount))}
+                        {t.txn_type === 'CREDIT' ? '+' : '-'}{formatINR(safeNumber(t.amount))}
                       </td>
                       <td className="whitespace-nowrap py-3 pl-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
@@ -608,7 +638,7 @@ export default function BankAccountsPage() {
                 })}
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-6 py-14 text-center">
+                    <td colSpan={8} className="px-6 py-14 text-center">
                       <p className="font-label text-label-lg text-light-on-surface">No transactions found</p>
                       <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
                         Add a demo account and generate transactions to see activity here.
@@ -746,7 +776,7 @@ export default function BankAccountsPage() {
                         <LogoMark name={a.bank_name} size={28} />
                         <span className="truncate">{a.display_name}</span>
                         <span className="truncate text-slate-500">({a.bank_name})</span>
-                        <span className="ml-auto tabular-nums text-slate-500">{formatINR(Number(a.current_balance))}</span>
+                        <span className="ml-auto tabular-nums text-slate-500">{formatINR(safeNumber(a.current_balance))}</span>
                       </span>
                     </SelectItem>
                   ))}

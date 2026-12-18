@@ -49,6 +49,32 @@ export interface Database {
           joined_at?: string
         }
       }
+      household_invitations: {
+        Row: {
+          id: string
+          household_id: string
+          email: string
+          role: string
+          invited_by: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          household_id: string
+          email: string
+          role?: string
+          invited_by?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          household_id?: string
+          email?: string
+          role?: string
+          invited_by?: string | null
+          created_at?: string
+        }
+      }
       categories: {
         Row: {
           id: string
@@ -328,6 +354,16 @@ export interface Database {
     Views: { [_ in never]: never }
     Functions: {
       create_household_with_owner: { Args: { p_name: string; p_currency_code?: string }; Returns: Database['public']['Tables']['households']['Row'] }
+      update_household_details: { Args: { p_household_id: string; p_name: string; p_currency_code?: string }; Returns: Database['public']['Tables']['households']['Row'] }
+      list_household_members: { Args: { p_household_id: string }; Returns: Array<{ id: string; user_id: string; role: string; joined_at: string; email: string; display_name: string; is_current_user: boolean }> }
+      list_household_invitations: { Args: { p_household_id: string }; Returns: Array<{ id: string; email: string; role: string; created_at: string; invited_by_email: string }> }
+      invite_household_member: { Args: { p_household_id: string; p_email: string; p_role?: string }; Returns: string }
+      accept_household_invitations: { Args: Record<string, never>; Returns: number }
+      update_household_member_role: { Args: { p_household_id: string; p_user_id: string; p_role: string }; Returns: undefined }
+      transfer_household_ownership: { Args: { p_household_id: string; p_new_owner_user_id: string }; Returns: undefined }
+      remove_household_member: { Args: { p_household_id: string; p_user_id: string }; Returns: undefined }
+      leave_household: { Args: { p_household_id: string }; Returns: undefined }
+      cancel_household_invitation: { Args: { p_invitation_id: string }; Returns: undefined }
       apply_demo_bank_transaction: { Args: { p_user_id: string; p_bank_account_id: string; p_external_txn_id: string; p_description: string; p_amount: number; p_txn_type: 'CREDIT'|'DEBIT'; p_category_name: string; p_txn_date: string; p_merchant_name?: string | null }; Returns: Database['public']['Tables']['bank_transactions']['Row'] }
       update_demo_bank_transaction: { Args: { p_user_id: string; p_transaction_id: string; p_description: string; p_amount: number; p_txn_type: 'CREDIT'|'DEBIT'; p_category_name: string; p_txn_date: string; p_merchant_name?: string | null }; Returns: Database['public']['Tables']['bank_transactions']['Row'] }
       delete_demo_bank_transaction: { Args: { p_user_id: string; p_transaction_id: string }; Returns: undefined }
