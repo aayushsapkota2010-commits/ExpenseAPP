@@ -102,9 +102,19 @@ const quickActions = [
   },
 ]
 
+function dominantCurrency(expenses: RecentExpense[]) {
+  const counts: Record<string, number> = {}
+  for (const e of expenses) {
+    const c = (e.currency_code || '').toUpperCase()
+    if (!c) continue
+    counts[c] = (counts[c] || 0) + 1
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0]
+}
+
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth()
-  const { householdId, isLoading: householdLoading } = useHousehold()
+  const { householdId, household, isLoading: householdLoading } = useHousehold()
   const userId = user?.id
 
   const { data: bankAccounts = [], isLoading: bankAccountsLoading } = useQuery({
@@ -206,9 +216,10 @@ export default function DashboardPage() {
   if (isLoading) return <DashboardSkeleton />
 
   const recent = stats?.recent ?? []
+  const currency = household?.currency_code || dominantCurrency(recent) || 'INR'
   const onboardingComplete = Boolean(stats?.hasHousehold && stats?.hasBudget && (stats?.expense_count ?? 0) > 0)
   const topBudget = stats?.topBudget ?? null
-  const utilizationPct = topBudget ? Math.round(topBudget.utilization * 100) : 0
+  const utilizationPct = topBudget ? Math.max(0, Math.round(topBudget.utilization * 100)) : 0
   const fullName = typeof user?.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : ''
   const rawName = fullName || user?.email?.split('@')[0] || 'there'
   const firstName = rawName.split(/[.\s]/)[0] || 'there'
@@ -288,10 +299,10 @@ export default function DashboardPage() {
             )}
           </div>
           <p className="font-headline text-display-lg-mobile tabular-nums text-light-on-primary sm:text-display-lg">
-            {formatCurrency(bankBalance, 'INR')}
+            {formatCurrency(bankBalance, currency)}
           </p>
           <p className="max-w-prose text-pretty font-body text-body-md text-light-on-primary-container">
-            Current burn pace is {formatCurrency(stats?.burnPace ?? 0)}/day this month across your tracked expenses.
+            Current burn pace is {formatCurrency(stats?.burnPace ?? 0, currency)}/day this month across your tracked expenses.
           </p>
         </div>
 
@@ -302,7 +313,7 @@ export default function DashboardPage() {
                 <span className="font-label text-label-md text-light-on-primary-container">
                   {topBudget.name} budget utilization
                 </span>
-                <span className="font-code text-mono-md tabular-nums text-light-on-primary">{utilizationPct}%</span>
+                <span className="font-code text-mono-md tabular-nums text-light-on-primary">{utilizationPct <= 100 ? `${utilizationPct}%` : `${utilizationPct - 100}% over`}</span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-light-primary">
                 <div
@@ -312,7 +323,7 @@ export default function DashboardPage() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
                 <span className="font-body text-body-sm tabular-nums text-light-on-primary-container">
-                  {formatCurrency(topBudget.spent)} / {formatCurrency(topBudget.limit)}
+                  {formatCurrency(topBudget.spent, currency)} / {formatCurrency(topBudget.limit, currency)}
                 </span>
                 <Link
                   to="/ai-insights"
@@ -352,7 +363,7 @@ export default function DashboardPage() {
           </header>
           <div>
             <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">
-              {formatCurrency(stats?.total_amount || 0)}
+              {formatCurrency(stats?.total_amount || 0, currency)}
             </p>
             <p className="mt-gutter-xs font-body text-body-sm text-light-on-surface-variant">All time tracked</p>
           </div>
@@ -367,7 +378,7 @@ export default function DashboardPage() {
           </header>
           <div>
             <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">
-              {formatCurrency(stats?.monthly_amount || 0)}
+              {formatCurrency(stats?.monthly_amount || 0, currency)}
             </p>
             <p className="mt-gutter-xs font-body text-body-sm text-light-on-surface-variant">
               {formatNumber(stats?.monthly_count || 0)} expenses in {monthLabel}

@@ -25,6 +25,7 @@ import { parseNaturalLanguageExpense } from '../../shared/utils/aiExpenseParser'
 import { parseExpensesCsv } from '../../shared/utils/csvImport'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
 import { syncBankTransactionToExpense } from '../../lib/banking/sync'
+import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
 
 function monthRange(month: string | null | undefined) {
   if (!month || !/^\d{4}-\d{2}$/.test(month)) return null
@@ -149,6 +150,7 @@ export default function ExpensesPage() {
       if (parsedAi.currency_code !== 'USD') {
         await (supabase.from('expenses') as any).update({ currency_code: parsedAi.currency_code, amount_base: parsedAi.amount * rate, exchange_rate: rate }).eq('id', res.expenseId)
       }
+      await checkBudgetAlerts(householdId)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] })
@@ -185,6 +187,7 @@ export default function ExpensesPage() {
         await syncBankTransactionToExpense(user.id, txn)
         imported++
       }
+      await checkBudgetAlerts(householdId)
       return imported
     },
     onSuccess: (count) => {

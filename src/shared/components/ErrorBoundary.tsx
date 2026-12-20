@@ -1,6 +1,11 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from './ui/button'
+
+function showTopAlert(title: string, description: string) {
+  window.dispatchEvent(new CustomEvent('app-alert', { detail: { title, description } }))
+}
 
 interface Props {
   children: ReactNode
@@ -20,6 +25,10 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Uncaught error:', error, info)
+    toast.error('The page stopped working', {
+      description: error.message || 'Reload the app to continue.',
+    })
+    showTopAlert('The page stopped working', error.message || 'Reload the app to continue.')
   }
 
   handleReset = () => {

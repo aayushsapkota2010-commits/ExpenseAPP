@@ -18,7 +18,8 @@ const tooltipStyle = {
 
 const axisTick = { fill: '#3F4944', fontSize: 11, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }
 const formatTick = (value: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value)
-const compactCurrency = (value: number) => `$${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value)}`
+const compactCurrency = (value: number, currencyCode = 'USD') =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: currencyCode, notation: 'compact', maximumFractionDigits: 1 }).format(value)
 
 const pillSecondary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full border border-light-outline-variant/40 bg-light-surface-container-low px-gutter-lg py-2.5 font-label text-label-lg text-light-on-surface transition-colors duration-150 hover:bg-light-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-60'
@@ -30,8 +31,18 @@ const PERIOD_LABEL: Record<string, string> = {
   '6m': 'Last 6 months',
 }
 
+function dominantCurrency(expenses: any[]) {
+  const counts: Record<string, number> = {}
+  for (const e of expenses) {
+    const c = (e.currency_code || '').toUpperCase()
+    if (!c) continue
+    counts[c] = (counts[c] || 0) + 1
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0]
+}
+
 export default function ReportsPage() {
-  const { householdId, isLoading: householdLoading } = useHousehold()
+  const { householdId, household, isLoading: householdLoading } = useHousehold()
   const [period, setPeriod] = useState<'month' | '3m' | '6m' | 'all'>('all')
 
   const { data: expenses = [], isLoading: expensesLoading } = useQuery({
@@ -49,6 +60,8 @@ export default function ReportsPage() {
   const isLoading = householdLoading || expensesLoading
 
   if (isLoading) return <ReportsSkeleton />
+
+  const currency = household?.currency_code || dominantCurrency(expenses) || 'INR'
 
   if (!householdId) {
     return (
@@ -126,7 +139,7 @@ export default function ReportsPage() {
       e.expense_date || '',
       `"${(e.categories?.name || 'Uncategorized').replace(/"/g, '""')}"`,
       Number(e.amount).toFixed(2),
-      e.currency_code || 'USD',
+      e.currency_code || currency,
     ])
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -172,7 +185,7 @@ export default function ReportsPage() {
         <article className="flex h-full flex-col justify-between gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
           <h2 className="font-label text-label-md text-light-on-surface-variant">Total spending</h2>
           <div>
-            <p className="font-headline text-display-md tabular-nums text-light-on-surface">{formatCurrency(totalFiltered, 'USD')}</p>
+            <p className="font-headline text-display-md tabular-nums text-light-on-surface">{formatCurrency(totalFiltered, currency)}</p>
             <p className="mt-gutter-xs font-body text-body-sm text-light-on-surface-variant">{PERIOD_LABEL[period]}</p>
           </div>
         </article>
@@ -180,7 +193,7 @@ export default function ReportsPage() {
         <article className="flex h-full flex-col justify-between gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
           <h2 className="font-label text-label-md text-light-on-surface-variant">This month</h2>
           <div>
-            <p className="font-headline text-display-md tabular-nums text-light-on-surface">{formatCurrency(thisMonthTotal, 'USD')}</p>
+            <p className="font-headline text-display-md tabular-nums text-light-on-surface">{formatCurrency(thisMonthTotal, currency)}</p>
             <p className="mt-gutter-xs font-body text-body-sm text-light-on-surface-variant">Current month</p>
           </div>
         </article>
@@ -224,7 +237,7 @@ export default function ReportsPage() {
                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                       ))}
                     </Pie>
-                    <Tooltip contentStyle={tooltipStyle} formatter={(value: any) => formatCurrency(Number(value), 'USD')} />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(value: any) => formatCurrency(Number(value), currency)} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -239,7 +252,7 @@ export default function ReportsPage() {
                     <div className="min-w-0">
                       <p className="truncate font-label text-label-lg text-light-on-surface">{c.name}</p>
                       <p className="font-body text-body-sm tabular-nums text-light-on-surface-variant">
-                        {formatCurrency(c.value, 'USD')} ({pieTotal ? ((c.value / pieTotal) * 100).toFixed(1) : '0'}%)
+                        {formatCurrency(c.value, currency)} ({pieTotal ? ((c.value / pieTotal) * 100).toFixed(1) : '0'}%)
                       </p>
                     </div>
                   </div>
@@ -268,11 +281,11 @@ export default function ReportsPage() {
                 <div
                   key={m.month}
                   className="flex h-full flex-1 flex-col items-center justify-end gap-gutter-sm"
-                  title={`${m.month}: ${formatCurrency(m.expenses, 'USD')}`}
+                  title={`${m.month}: ${formatCurrency(m.expenses, currency)}`}
                 >
                   {isMax && (
                     <span className="font-mono text-mono-md tabular-nums text-light-primary">
-                      {compactCurrency(m.expenses)}
+                      {compactCurrency(m.expenses, currency)}
                     </span>
                   )}
                   <div
@@ -306,7 +319,7 @@ export default function ReportsPage() {
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-light-primary" aria-hidden="true" />
             <span className="font-label text-label-md text-light-on-surface-variant">
-              Monthly spend ({formatCurrency(monthly[monthly.length - 1]?.expenses ?? 0, 'USD')} in {monthly[monthly.length - 1]?.month})
+              Monthly spend ({formatCurrency(monthly[monthly.length - 1]?.expenses ?? 0, currency)} in {monthly[monthly.length - 1]?.month})
             </span>
           </div>
         </div>
@@ -325,7 +338,7 @@ export default function ReportsPage() {
               <YAxis axisLine={false} tickLine={false} tick={axisTick} width={56} tickFormatter={formatTick} />
               <Tooltip
                 contentStyle={tooltipStyle}
-                formatter={(value: any) => formatCurrency(Number(value), 'USD')}
+                formatter={(value: any) => formatCurrency(Number(value), currency)}
               />
               <Area
                 type="monotone"

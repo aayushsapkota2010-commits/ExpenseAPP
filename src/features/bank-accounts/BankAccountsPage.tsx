@@ -22,6 +22,7 @@ import { DEMO_BANKS } from '../../lib/banking/types'
 import type { BankAccount, BankTransaction } from '../../lib/banking/types'
 import { computeFinancialSummary, formatINR } from '../../lib/banking/analytics'
 import { syncAllPendingImports, syncBankTransactionToExpense } from '../../lib/banking/sync'
+import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
 import { cn } from '../../shared/components/ui/button'
 import { parseUpiSmsDump } from '../../lib/upi/parseUpiSms'
 import { importUpiTransactions } from '../../lib/upi/importUpiTransactions'
@@ -215,6 +216,7 @@ export default function BankAccountsPage() {
       if (!txnForm.description.trim()) throw new Error('Description is required')
       const txn = await demoBankProvider.createTransaction({ userId, bankAccountId: txnForm.accountId, description: txnForm.description.trim(), merchantName: txnForm.merchantName.trim() || undefined, amount, txnType: txnForm.txnType, categoryName: txnForm.categoryName, txnDate: txnForm.txnDate })
       await syncBankTransactionToExpense(userId, txn)
+      await checkBudgetAlerts(householdId)
       return txn
     },
     onSuccess: async () => { toast.success('Demo transaction added and synced'); setShowTxn(false); setTxnForm((f) => ({ ...f, description: '', merchantName: '', amount: '' })); await refresh() },
@@ -229,6 +231,7 @@ export default function BankAccountsPage() {
       const txn = await demoBankProvider.updateTransaction(userId, editingTxn.id, { description: txnForm.description.trim(), merchantName: txnForm.merchantName.trim() || undefined, amount, txnType: txnForm.txnType, categoryName: txnForm.categoryName, txnDate: txnForm.txnDate })
       // re-sync (idempotent upsert/update)
       await syncBankTransactionToExpense(userId, txn)
+      await checkBudgetAlerts(householdId)
       return txn
     },
     onSuccess: async () => { toast.success('Transaction updated'); setEditingTxn(null); setShowTxn(false); await refresh() },
@@ -252,6 +255,7 @@ export default function BankAccountsPage() {
       if (!userId) throw new Error('Not authenticated')
       const count = await demoBankProvider.generateDemoTransactions(userId, accountId, days)
       await syncAllPendingImports(userId)
+      await checkBudgetAlerts(householdId)
       return count
     },
     onSuccess: async (count) => { toast.success(`Generated ${count} demo transactions (duplicates safely skipped)`); await refresh() },
@@ -265,7 +269,12 @@ export default function BankAccountsPage() {
   })
 
   const syncPending = useMutation({
-    mutationFn: async () => { if (!userId) return { processed: 0, imported: 0 }; return syncAllPendingImports(userId) },
+    mutationFn: async () => {
+      if (!userId) return { processed: 0, imported: 0 }
+      const result = await syncAllPendingImports(userId)
+      await checkBudgetAlerts(householdId)
+      return result
+    },
     onSuccess: async (r: any) => { toast.success(`Sync complete: ${r.imported}/${r.processed} imported`); await refresh() },
     onError: (e: any) => toast.error(e.message || 'Sync failed'),
   })
@@ -284,7 +293,9 @@ export default function BankAccountsPage() {
             return [{ sourceApp: upiManual.sourceApp, upiTxnId: upiManual.upiTxnId.trim() || undefined, amount, txnType: upiManual.txnType, txnDate: upiManual.txnDate, payeeOrPayer: upiManual.payeeOrPayer.trim() || undefined, note: upiManual.note.trim() || undefined }]
           })()
       if (!items.length) throw new Error('No valid UPI transactions found. Paste real SMS lines that include UPI, amount, and debit/credit.')
-      return importUpiTransactions({ userId, householdId, accountId, items })
+      const result = await importUpiTransactions({ userId, householdId, accountId, items })
+      await checkBudgetAlerts(householdId)
+      return result
     },
     onSuccess: async (r) => {
       toast.success(`UPI import: ${r.inserted} added, ${r.duplicates} duplicates skipped${r.failed ? `, ${r.failed} failed` : ''}`)

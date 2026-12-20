@@ -1,4 +1,5 @@
 import { supabase } from '../../lib/supabase/client'
+import { checkBudgetAlerts } from '../notifications/budgetAlerts'
 import {
   getOfflineExpenses,
   saveOfflineExpense,
@@ -46,6 +47,7 @@ export const processSyncQueue = async () => {
           createdAt: Date.now(),
         })
         await removeFromSyncQueue(item.id)
+        await checkBudgetAlerts((item.data as any)?.household_id)
       }
     } catch (err) {
       console.error('Sync failed for item', item.id, err)

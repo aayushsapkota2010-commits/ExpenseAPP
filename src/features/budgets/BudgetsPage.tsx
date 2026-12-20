@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, Plus, Target, Trash2 } from 'lucide-react'
 import { formatCurrency } from '../../shared/utils/currency'
 import { toast } from 'sonner'
 import { useHousehold } from '../../shared/hooks/useHousehold'
+import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -15,16 +16,33 @@ const inputBase =
   'w-full rounded-xl border border-light-outline-variant/50 bg-light-surface-container-lowest px-3.5 py-2.5 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 transition-colors duration-150 focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary'
 const labelBase = 'font-label text-label-md text-light-on-surface'
 
+function currentPeriod() {
+  const now = new Date()
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0))
+  return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) }
+}
+
+type NewBudgetForm = {
+  category_id: string
+  amount: string
+  period_start: string
+  period_end: string
+}
+
 export default function BudgetsPage() {
   const queryClient = useQueryClient()
-  const { householdId, isLoading: householdLoading } = useHousehold()
+  const { householdId, household, isLoading: householdLoading } = useHousehold()
   const [categories, setCategories] = useState<any[]>([])
   const [showForm, setShowForm] = useState(false)
-  const [newBudget, setNewBudget] = useState({
-    category_id: '',
-    amount: '',
-    period_start: '',
-    period_end: '',
+  const [newBudget, setNewBudget] = useState<NewBudgetForm>(() => {
+    const period = currentPeriod()
+    return {
+      category_id: '',
+      amount: '',
+      period_start: period.start,
+      period_end: period.end,
+    }
   })
 
   const { data: budgets = [], isLoading: budgetsLoading } = useQuery({
@@ -64,6 +82,8 @@ export default function BudgetsPage() {
   })
 
   const isLoading = householdLoading || budgetsLoading
+  const fallbackPeriod = currentPeriod()
+  const currencyCode = household?.currency_code || 'USD'
 
   useEffect(() => {
     if (householdId) {
@@ -78,19 +98,33 @@ export default function BudgetsPage() {
   const createMutation = useMutation({
     mutationFn: async (data: any) => {
       if (!householdId) throw new Error('No household')
+      if (!data.category_id) throw new Error('Select a category')
+      const amount = Number(data.amount)
+      if (!amount || amount <= 0) throw new Error('Enter a valid budget amount')
+      const fallback = currentPeriod()
+      const period_start = data.period_start || fallback.start
+      const period_end = data.period_end || fallback.end
+      if (period_end < period_start) throw new Error('End date must be after start date')
       const { error } = await (supabase.from('budgets') as any).insert({
         household_id: householdId as string,
         category_id: data.category_id,
-        amount: Number(data.amount),
-        period_start: data.period_start,
-        period_end: data.period_end,
+        amount,
+        period_start,
+        period_end,
       })
       if (error) throw error
+      await checkBudgetAlerts(householdId)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] })
       setShowForm(false)
-      setNewBudget({ category_id: '', amount: '', period_start: '', period_end: '' })
+      const period = currentPeriod()
+      setNewBudget({
+        category_id: '',
+        amount: '',
+        period_start: period.start,
+        period_end: period.end,
+      })
       toast.success('Budget created')
     },
     onError: (error: any) => toast.error(error.message || 'Failed to create budget'),
@@ -160,8 +194,10 @@ export default function BudgetsPage() {
           <div className="grid grid-cols-1 gap-gutter-md md:grid-cols-2">
             <label className="flex flex-col gap-gutter-xs">
               <span className={labelBase}>Category</span>
-              <select
+              <              select
+                required
                 value={newBudget.category_id}
+
                 onChange={(e) => setNewBudget({ ...newBudget, category_id: e.target.value })}
                 className={inputBase}
               >
@@ -177,9 +213,12 @@ export default function BudgetsPage() {
             <label className="flex flex-col gap-gutter-xs">
               <span className={labelBase}>Amount</span>
               <input
+                required
                 value={newBudget.amount}
                 onChange={(e) => setNewBudget({ ...newBudget, amount: e.target.value })}
                 type="number"
+                min="0"
+                step="0.01"
                 inputMode="decimal"
                 placeholder="0.00"
                 className={inputBase}
@@ -189,6 +228,7 @@ export default function BudgetsPage() {
             <label className="flex flex-col gap-gutter-xs">
               <span className={labelBase}>Start date</span>
               <input
+                required
                 value={newBudget.period_start}
                 onChange={(e) => setNewBudget({ ...newBudget, period_start: e.target.value })}
                 type="date"
@@ -199,6 +239,8 @@ export default function BudgetsPage() {
             <label className="flex flex-col gap-gutter-xs">
               <span className={labelBase}>End date</span>
               <input
+                required
+                min={newBudget.period_start}
                 value={newBudget.period_end}
                 onChange={(e) => setNewBudget({ ...newBudget, period_end: e.target.value })}
                 type="date"
@@ -232,12 +274,14 @@ export default function BudgetsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-gutter-lg sm:grid-cols-2 lg:grid-cols-3">
           {budgets.map((budget: any) => {
+            const periodStart = budget.period_start || fallbackPeriod.start
+            const periodEnd = budget.period_end || fallbackPeriod.end
             const spent = expenses
               .filter(
                 (e: any) =>
                   e.category_id === budget.category_id &&
-                  e.expense_date >= budget.period_start &&
-                  e.expense_date <= budget.period_end
+                  e.expense_date >= periodStart &&
+                  e.expense_date <= periodEnd
               )
               .reduce((sum: number, e: any) => sum + Number(e.amount), 0)
             const limit = Number(budget.amount) || 1
@@ -265,9 +309,9 @@ export default function BudgetsPage() {
                 <div className="flex items-baseline justify-between gap-gutter-sm">
                   <span className="font-body text-body-sm text-light-on-surface-variant">Spent</span>
                   <span className="font-headline text-title-md tabular-nums text-light-on-surface">
-                    {formatCurrency(spent, 'USD')}
+                    {formatCurrency(spent, currencyCode)}
                     <span className="font-body text-body-sm font-normal text-light-on-surface-variant">
-                      {' '}/ {formatCurrency(limit, 'USD')}
+                      {' '}/ {formatCurrency(limit, currencyCode)}
                     </span>
                   </span>
                 </div>
@@ -288,17 +332,18 @@ export default function BudgetsPage() {
                     {isOver ? (
                       <>
                         <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                        Over by {formatCurrency(Math.abs(remaining), 'USD')}
+                        Over by {formatCurrency(Math.abs(remaining), currencyCode)}
                       </>
                     ) : (
                       <>
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        {formatCurrency(remaining, 'USD')} left
+                        {formatCurrency(remaining, currencyCode)} left
                       </>
                     )}
                   </span>
                   <span className="font-code text-label-sm tabular-nums text-light-on-surface-variant">
-                    {budget.period_start} to {budget.period_end}
+                    {periodStart} to {periodEnd}
+                    {(!budget.period_start || !budget.period_end) && ' (current month)'}
                   </span>
                 </div>
               </div>

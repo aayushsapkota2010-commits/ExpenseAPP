@@ -2,6 +2,7 @@ import type { Session, User } from '@supabase/supabase-js'
 import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { supabase } from '../lib/supabase/client'
 
 interface AuthContextType {
@@ -93,6 +94,20 @@ export const useAuth = () => {
   return context
 }
 
+function showTopAlert(title: string, description: string) {
+  window.dispatchEvent(new CustomEvent('app-alert', { detail: { title, description } }))
+}
+
+function describeUiError(error: unknown) {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'string') return error
+  if (error && typeof error === 'object') {
+    const value = error as { message?: unknown; error?: unknown; error_description?: unknown }
+    return String(value.message || value.error || value.error_description || 'An unexpected error occurred.')
+  }
+  return 'An unexpected error occurred.'
+}
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -101,8 +116,49 @@ export const queryClient = new QueryClient({
       refetchOnReconnect: true,
       retry: 1,
     },
+    mutations: {
+      onError: (error) => {
+        const message = describeUiError(error).slice(0, 300)
+        console.warn('Mutation failed:', error)
+        toast.error('Could not complete the action', { description: message })
+        showTopAlert('Could not complete the action', message)
+      },
+    },
   },
 })
+
+function GlobalErrorHandler() {
+  useEffect(() => {
+    const notificationTimestamps = new Map<string, number>()
+    const notifyOnce = (detail: string) => {
+      const message = describeUiError(detail).slice(0, 300)
+      const now = Date.now()
+      const previous = notificationTimestamps.get(message) || 0
+      if (now - previous < 2_000) return
+      notificationTimestamps.set(message, now)
+      toast.error('Something went wrong', { description: message })
+      showTopAlert('Something went wrong', message)
+    }
+    const onError = (event: ErrorEvent) => {
+      const detail = event.message || 'An unexpected error occurred.'
+      console.error('Uncaught error:', event.error || detail)
+      notifyOnce(detail)
+    }
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const detail = describeUiError(event.reason)
+      console.error('Unhandled promise rejection:', event.reason)
+      notifyOnce(detail)
+    }
+
+    window.addEventListener('error', onError)
+    window.addEventListener('unhandledrejection', onUnhandledRejection)
+    return () => {
+      window.removeEventListener('error', onError)
+      window.removeEventListener('unhandledrejection', onUnhandledRejection)
+    }
+  }, [])
+  return null
+}
 
 function RealtimeSync() {
   const qc = useQueryClient()
@@ -151,6 +207,7 @@ export const Providers = ({ children }: { children: ReactNode }) => {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
+        <GlobalErrorHandler />
         <RealtimeSync />
         {children}
       </AuthProvider>

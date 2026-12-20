@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
 import { useAuth } from '../../app/providers'
+import { useHousehold } from '../../shared/hooks/useHousehold'
 import { Button } from '../../shared/components/ui/button'
 import { Input } from '../../shared/components/ui/input'
 import { Label } from '../../shared/components/ui/label'
@@ -16,6 +17,7 @@ import { toast } from 'sonner'
 import { suggestCategory } from '../../shared/utils/aiExpenseParser'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
 import { syncBankTransactionToExpense } from '../../lib/banking/sync'
+import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
 import type { BankAccount } from '../../lib/banking/types'
 import { getBankLogo } from '../../shared/utils/brandLogos'
 
@@ -52,12 +54,14 @@ interface ExpenseFormData {
 }
 
 export default function ExpenseFormPage() {
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
+  const { myHouseholdId: householdId, isLoading: householdLoading } = useHousehold()
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
   const queryClient = useQueryClient()
+  const userId = user?.id
   const [loading, setLoading] = useState(false)
-  const [householdId, setHouseholdId] = useState<string | null>(null)
+  const [dataLoading, setDataLoading] = useState(true)
   const [categories, setCategories] = useState<any[]>([])
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([])
   const [noCategories, setNoCategories] = useState(false)
@@ -90,25 +94,24 @@ export default function ExpenseFormPage() {
 
   useEffect(() => {
     const loadData = async () => {
-      const { data: { user: u } } = await supabase.auth.getUser()
-      if (!u) return
+      if (authLoading || householdLoading) return
+      setDataLoading(true)
+      try {
+        if (!userId || !householdId) {
+          setCategories([])
+          setBankAccounts([])
+          setNoCategories(true)
+          return
+        }
 
-      const { data: members } = await supabase
-        .from('household_members')
-        .select('household_id')
-        .eq('user_id', u.id)
-        .maybeSingle() as any
+        const accounts = (await demoBankProvider.listAccounts(userId).catch(() => [] as BankAccount[]))
+          .filter((a) => a.bank_name !== 'UPI Imports')
+        setBankAccounts(accounts)
 
-      const accounts = (await demoBankProvider.listAccounts(u.id).catch(() => [] as BankAccount[]))
-        .filter((a) => a.bank_name !== 'UPI Imports')
-      setBankAccounts(accounts)
-
-      if (members?.household_id) {
-        setHouseholdId(String(members.household_id))
         const { data: cats } = await supabase
           .from('categories')
           .select('id, name')
-          .eq('household_id', members.household_id)
+          .eq('household_id', householdId)
           .order('sort_order')
         setCategories(cats || [])
         setNoCategories(!cats || cats.length === 0)
@@ -143,12 +146,15 @@ export default function ExpenseFormPage() {
         } else {
           reset((prev) => ({ ...prev, bank_account_id: accounts[0]?.id || '' }))
         }
-      } else {
+      } catch {
+        setCategories([])
         setNoCategories(true)
+      } finally {
+        setDataLoading(false)
       }
     }
-    loadData()
-  }, [id, reset])
+    void loadData()
+  }, [authLoading, householdId, householdLoading, id, reset, userId])
 
   const onSubmit = async (data: ExpenseFormData) => {
     if (!householdId || !user) return
@@ -226,6 +232,8 @@ export default function ExpenseFormPage() {
         }
       }
 
+      await checkBudgetAlerts(householdId)
+
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['expenses'] }),
         queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
@@ -245,9 +253,20 @@ export default function ExpenseFormPage() {
     }
   }
 
+  const pageLoading = authLoading || householdLoading || dataLoading
+
   return (
     <div className="max-w-2xl mx-auto p-4">
-      {!householdId ? (
+      {pageLoading ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{id ? 'Edit Expense' : 'Add New Expense'}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="py-12 text-center text-sm text-muted-foreground">Loading expense details...</p>
+          </CardContent>
+        </Card>
+      ) : !householdId ? (
         <div className="text-center py-20">
           <h3 className="text-lg font-medium text-foreground mb-2">No household</h3>
           <p className="text-muted-foreground mb-6">Create a household first to add expenses</p>

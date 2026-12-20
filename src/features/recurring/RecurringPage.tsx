@@ -7,6 +7,7 @@ import { LoaderCircle, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { formatCurrency } from '../../shared/utils/currency'
 import { toast } from 'sonner'
 import { useHousehold } from '../../shared/hooks/useHousehold'
+import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -76,6 +77,7 @@ export default function RecurringPage() {
         .update({ next_run_date: nextDate })
         .eq('id', rule.id)
       if (updateErr) throw updateErr
+      await checkBudgetAlerts(householdId)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['recurring'] })

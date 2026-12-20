@@ -4,16 +4,14 @@ import { supabase } from '../../lib/supabase/client'
 import { useAuth } from '../../app/providers'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { CURRENCIES } from '../../shared/constants/currencies'
+import {
+  loadNotificationPrefs,
+  readLocalNotificationPrefs,
+  saveNotificationPrefs,
+  type NotificationPrefs,
+} from '../../lib/notifications/preferences'
 import { Bell, Lock, User, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
-
-interface NotificationPrefs {
-  budgetAlerts: boolean
-  aiAnomalies: boolean
-  weeklySummary: boolean
-}
-
-const PREFS_KEY = 'expense_app_notification_prefs'
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -33,20 +31,24 @@ export default function SettingsPage() {
   const [currencyCode, setCurrencyCode] = useState('USD')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [prefs, setPrefs] = useState<NotificationPrefs>(() => {
-    try {
-      const saved = localStorage.getItem(PREFS_KEY)
-      return saved ? JSON.parse(saved) : { budgetAlerts: true, aiAnomalies: true, weeklySummary: false }
-    } catch {
-      return { budgetAlerts: true, aiAnomalies: true, weeklySummary: false }
-    }
-  })
+  const [prefs, setPrefs] = useState<NotificationPrefs>(() => readLocalNotificationPrefs())
 
   useEffect(() => {
     if (user?.user_metadata?.full_name) {
       setFullName(user.user_metadata.full_name)
     }
   }, [user])
+
+  useEffect(() => {
+    if (!user?.id) return
+    let active = true
+    loadNotificationPrefs(user.id).then((loaded) => {
+      if (active) setPrefs(loaded)
+    })
+    return () => {
+      active = false
+    }
+  }, [user?.id])
 
   useEffect(() => {
     if (household?.currency_code) {
@@ -99,7 +101,9 @@ export default function SettingsPage() {
   const togglePref = (key: keyof NotificationPrefs) => {
     const next = { ...prefs, [key]: !prefs[key] }
     setPrefs(next)
-    localStorage.setItem(PREFS_KEY, JSON.stringify(next))
+    saveNotificationPrefs(user?.id, next).catch((error: any) => {
+      toast.error(error.message || 'Failed to save notification preference')
+    })
     toast.success('Notification preference saved')
   }
 
@@ -251,6 +255,9 @@ export default function SettingsPage() {
               <div className="border-b border-light-outline-variant/25 pb-gutter-sm">
                 <h2 className="font-headline text-headline-sm text-light-on-surface">Notifications</h2>
                 <p className="font-body text-body-sm text-light-on-surface-variant">Choose which alerts you want to receive.</p>
+                <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+                  Budget alerts are emailed to every household member who has them enabled.
+                </p>
               </div>
 
               <div className="divide-y divide-light-outline-variant/25">

@@ -68,21 +68,41 @@ const coachPrompts = ['Where am I spending most?', 'How can I save this month?',
 function detectCurrency(expenses: ExpenseRow[]) {
   const counts: Record<string, number> = {}
   for (const e of expenses) {
-    const c = (e.currency_code || 'USD').toUpperCase()
+    const c = (e.currency_code || '').toUpperCase()
+    if (!c) continue
     counts[c] = (counts[c] || 0) + 1
   }
-  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'USD'
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'INR'
 }
 
 function pctChange(current: number, prev: number) {
-  if (prev <= 0) return current > 0 ? 100 : 0
-  return ((current - prev) / prev) * 100
+  return prev > 0 ? ((current - prev) / prev) * 100 : 0
+}
+
+function finiteNumber(value: unknown) {
+  const number = Number(value)
+  return Number.isFinite(number) && number > 0 ? number : 0
+}
+
+function percentChangeLabel(current: number, previous: number) {
+  if (previous <= 0) {
+    return current > 0
+      ? { value: 0, label: '—', direction: 'higher' as const, comparable: false }
+      : { value: 0, label: '0%', direction: 'flat' as const, comparable: true }
+  }
+  const change = pctChange(current, previous)
+  return {
+    value: Math.abs(change),
+    label: `${Math.abs(change).toFixed(0)}%`,
+    direction: change > 0.5 ? ('higher' as const) : change < -0.5 ? ('lower' as const) : ('flat' as const),
+    comparable: true,
+  }
 }
 
 export default function AIInsightsPage() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const { householdId, isLoading: householdLoading } = useHousehold()
+  const { householdId, household, isLoading: householdLoading } = useHousehold()
   const [cutPercent, setCutPercent] = useState(15)
   const [activeTab, setActiveTab] = useState<'overview' | 'unwanted' | 'savings'>('overview')
   const [coachInput, setCoachInput] = useState('')
@@ -162,7 +182,8 @@ export default function AIInsightsPage() {
     },
   })
 
-  const currency = useMemo(() => detectCurrency(liveExpenses), [liveExpenses])
+  const detectedCurrency = useMemo(() => detectCurrency(liveExpenses), [liveExpenses])
+  const currency = household?.currency_code || detectedCurrency
   const now = new Date()
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1)
@@ -172,11 +193,17 @@ export default function AIInsightsPage() {
 
   const thisMonthExpenses = useMemo(() => liveExpenses.filter((e) => (e.expense_date || '').startsWith(currentMonthKey)), [liveExpenses, currentMonthKey])
   const prevMonthExpenses = useMemo(() => liveExpenses.filter((e) => (e.expense_date || '').startsWith(prevMonthKey)), [liveExpenses, prevMonthKey])
-  const thisMonthTotal = thisMonthExpenses.reduce((s, e) => s + Number(e.amount), 0)
-  const prevMonthTotal = prevMonthExpenses.reduce((s, e) => s + Number(e.amount), 0)
+  const thisMonthTotal = thisMonthExpenses.reduce((s, e) => s + finiteNumber(e.amount), 0)
+  const lastMonthDayCount = new Date(now.getFullYear(), now.getMonth(), 0).getDate()
+  const comparisonDays = Math.min(dayOfMonth, lastMonthDayCount)
+  const lastMonthCutoff = `${prevMonthKey}-${String(comparisonDays).padStart(2, '0')}`
+  const prevMonthToDate = prevMonthExpenses
+    .filter((e) => e.expense_date <= lastMonthCutoff)
+    .reduce((s, e) => s + finiteNumber(e.amount), 0)
+  const lastMonthPaceProjection = comparisonDays > 0 ? (prevMonthToDate / comparisonDays) * daysInMonth : 0
   const burnRate = thisMonthTotal / dayOfMonth
   const projected30Day = burnRate * daysInMonth
-  const monthChange = pctChange(thisMonthTotal, prevMonthTotal)
+  const monthChange = percentChangeLabel(thisMonthTotal, prevMonthToDate)
   const monthLabel = now.toLocaleString('en-US', { month: 'long', year: 'numeric' })
 
   const catTotalsAll = useMemo(() => {
@@ -184,7 +211,7 @@ export default function AIInsightsPage() {
     liveExpenses.forEach((e) => {
       const name = e.categories?.name || 'Uncategorized'
       if (!map[name]) map[name] = { sum: 0, count: 0 }
-      map[name].sum += Number(e.amount)
+      map[name].sum += finiteNumber(e.amount)
       map[name].count += 1
     })
     return map
@@ -195,7 +222,7 @@ export default function AIInsightsPage() {
     thisMonthExpenses.forEach((e) => {
       const name = e.categories?.name || 'Uncategorized'
       if (!map[name]) map[name] = { sum: 0, count: 0 }
-      map[name].sum += Number(e.amount)
+      map[name].sum += finiteNumber(e.amount)
       map[name].count += 1
     })
     return map
@@ -208,25 +235,25 @@ export default function AIInsightsPage() {
   const simulatedMonthlySave = (topCatTotal * cutPercent) / 100
   const simulatedAnnualSave = simulatedMonthlySave * 12
 
-  const overallAvg = liveExpenses.length > 0 ? liveExpenses.reduce((s, e) => s + Number(e.amount), 0) / liveExpenses.length : 0
+  const overallAvg = liveExpenses.length > 0 ? liveExpenses.reduce((s, e) => s + finiteNumber(e.amount), 0) / liveExpenses.length : 0
   const discretionaryKw = ['shopping', 'food', 'dining', 'coffee', 'entertainment', 'subscription', 'snack', 'gift', 'uber', 'taxi', 'travel', 'game']
   const anomalies = useMemo(() => {
     return liveExpenses.filter((e) => {
       const name = e.categories?.name || 'Uncategorized'
       const stat = catTotalsAll[name]
       const desc = `${e.description || ''} ${name}`.toLowerCase()
-      const amount = Number(e.amount)
+      const amount = finiteNumber(e.amount)
       if (stat && stat.count >= 2) return amount > (stat.sum / stat.count) * 1.8 && amount > 10
       return amount > overallAvg * 1.6 || (discretionaryKw.some((k) => desc.includes(k)) && amount > overallAvg)
     }).slice(0, 8)
   }, [liveExpenses, catTotalsAll, overallAvg])
 
-  const biggestThisMonth = useMemo(() => [...thisMonthExpenses].sort((a, b) => Number(b.amount) - Number(a.amount)).slice(0, 3), [thisMonthExpenses])
+  const biggestThisMonth = useMemo(() => [...thisMonthExpenses].sort((a, b) => finiteNumber(b.amount) - finiteNumber(a.amount)).slice(0, 3), [thisMonthExpenses])
 
   const budgetRisks = useMemo(() => {
     const today = now.toISOString().split('T')[0]
     return budgets.map((b) => {
-      const spent = liveExpenses.filter((e) => e.category_id === b.category_id && e.expense_date >= b.period_start && e.expense_date <= b.period_end).reduce((s, e) => s + Number(e.amount), 0)
+      const spent = liveExpenses.filter((e) => e.category_id === b.category_id && e.expense_date >= b.period_start && e.expense_date <= b.period_end).reduce((s, e) => s + finiteNumber(e.amount), 0)
       const limit = Number(b.amount) || 0
       const pct = limit > 0 ? (spent / limit) * 100 : 0
       const active = b.period_start <= today && b.period_end >= today
@@ -238,12 +265,14 @@ export default function AIInsightsPage() {
   const nearBudget = budgetRisks.filter((b) => b.pct >= 80 && b.pct < 100)
   const topIncrease = useMemo(() => {
     const prevMap: Record<string, number> = {}
-    prevMonthExpenses.forEach((e) => { const n = e.categories?.name || 'Uncategorized'; prevMap[n] = (prevMap[n] || 0) + Number(e.amount) })
+    prevMonthExpenses
+      .filter((e) => e.expense_date <= lastMonthCutoff)
+      .forEach((e) => { const n = e.categories?.name || 'Uncategorized'; prevMap[n] = (prevMap[n] || 0) + finiteNumber(e.amount) })
     const rows = topCategories.map((c) => ({ name: c.name, current: c.sum, prev: prevMap[c.name] || 0, delta: c.sum - (prevMap[c.name] || 0) }))
       .filter((r) => r.prev > 0 && r.delta > 0)
       .sort((a, b) => b.delta - a.delta)
     return rows[0] || null
-  }, [topCategories, prevMonthExpenses])
+  }, [topCategories, prevMonthExpenses, lastMonthCutoff])
 
 
 
@@ -256,21 +285,21 @@ export default function AIInsightsPage() {
     {
       id: 'live-forecast', household_id: householdId || '', title: 'Monthly forecast',
       description: `You've spent ${formatCurrency(thisMonthTotal, currency)} in ${dayOfMonth} day${dayOfMonth === 1 ? '' : 's'} (${formatCurrency(burnRate, currency)}/day). At this pace you'll spend about ${formatCurrency(projected30Day, currency)} by month end.`,
-      insight_type: 'spending_pattern', severity: (projected30Day > prevMonthTotal && prevMonthTotal > 0 ? 'warning' : 'info') as 'warning' | 'info', amount_impact: Number(projected30Day.toFixed(2)), category_id: null, is_read: false, created_at: new Date().toISOString(),
+      insight_type: 'spending_pattern', severity: (projected30Day > lastMonthPaceProjection && lastMonthPaceProjection > 0 ? 'warning' : 'info') as 'warning' | 'info', amount_impact: Number(projected30Day.toFixed(2)), category_id: null, is_read: false, created_at: new Date().toISOString(),
     },
-    ...(prevMonthTotal > 0 ? [{
-      id: 'live-compare', household_id: householdId || '', title: monthChange <= 0 ? 'Spending is down vs last month' : 'Spending is up vs last month',
-      description: `This month so far: ${formatCurrency(thisMonthTotal, currency)}. Last month total: ${formatCurrency(prevMonthTotal, currency)} (${Math.abs(monthChange).toFixed(0)}% ${monthChange <= 0 ? 'lower' : 'higher'} pace so far).`,
-      insight_type: 'comparison', severity: (monthChange > 20 ? 'warning' : 'info') as 'warning' | 'info', amount_impact: Number(Math.abs(thisMonthTotal - prevMonthTotal).toFixed(2)), category_id: null, is_read: false, created_at: new Date().toISOString(),
+    ...(prevMonthToDate > 0 ? [{
+      id: 'live-compare', household_id: householdId || '', title: monthChange.direction === 'flat' ? 'Spending is steady vs last month' : monthChange.direction === 'lower' ? 'Spending is down vs last month' : 'Spending is up vs last month',
+      description: `This month through day ${dayOfMonth}: ${formatCurrency(thisMonthTotal, currency)}. Last month through the same day: ${formatCurrency(prevMonthToDate, currency)} (${monthChange.label} ${monthChange.direction === 'flat' ? 'the same' : monthChange.direction}).`,
+      insight_type: 'comparison', severity: (monthChange.direction === 'higher' && monthChange.value > 20 ? 'warning' : 'info') as 'warning' | 'info', amount_impact: Number(Math.abs(thisMonthTotal - prevMonthToDate).toFixed(2)), category_id: null, is_read: false, created_at: new Date().toISOString(),
     }] : []),
     ...(topIncrease ? [{
       id: 'live-increase', household_id: householdId || '', title: `${topIncrease.name} spending increased`,
-      description: `${topIncrease.name} rose from ${formatCurrency(topIncrease.prev, currency)} last month to ${formatCurrency(topIncrease.current, currency)} this month (+${formatCurrency(topIncrease.delta, currency)}). Consider setting a limit.`,
+      description: `${topIncrease.name} rose from ${formatCurrency(topIncrease.prev, currency)} through day ${comparisonDays} last month to ${formatCurrency(topIncrease.current, currency)} this month (+${formatCurrency(topIncrease.delta, currency)}). Consider setting a limit.`,
       insight_type: 'category_trend', severity: 'warning' as const, amount_impact: Number(topIncrease.delta.toFixed(2)), category_id: null, is_read: false, created_at: new Date().toISOString(),
     }] : []),
     ...(overBudget.length > 0 ? [{
       id: 'live-budget-over', household_id: householdId || '', title: `Budget exceeded: ${overBudget[0].name}`,
-      description: `${overBudget[0].name} is at ${overBudget[0].pct.toFixed(0)}% of its budget (${formatCurrency(overBudget[0].spent, currency)} of ${formatCurrency(overBudget[0].limit, currency)}). ${overBudget.length > 1 ? `+${overBudget.length - 1} more over budget.` : 'Pause non-essential spending here.'}`,
+      description: `${overBudget[0].name} is ${formatCurrency(overBudget[0].spent - overBudget[0].limit, currency)} over its ${formatCurrency(overBudget[0].limit, currency)} budget (${(overBudget[0].pct - 100).toFixed(0)}% over). ${overBudget.length > 1 ? `+${overBudget.length - 1} more over budget.` : 'Pause non-essential spending here.'}`,
       insight_type: 'budget', severity: 'critical' as const, amount_impact: Number((overBudget[0].spent - overBudget[0].limit).toFixed(2)), category_id: null, is_read: false, created_at: new Date().toISOString(),
     }] : nearBudget.length > 0 ? [{
       id: 'live-budget-near', household_id: householdId || '', title: `Near budget limit: ${nearBudget[0].name}`,
@@ -283,14 +312,14 @@ export default function AIInsightsPage() {
     const name = e.categories?.name || 'Uncategorized'
     const stat = catTotalsAll[name]
     const avg = stat && stat.count >= 2 ? stat.sum / stat.count : overallAvg
-    const ratio = avg > 0 ? Number(e.amount) / avg : 1
+    const ratio = avg > 0 ? finiteNumber(e.amount) / avg : 1
     const suggested = ratio >= 1.5 ? 'reduce' : 'review'
     return {
       id: `live-flag-${e.id}`, household_id: householdId || '', expense_id: e.id,
-      reason: `"${e.description || name}" (${formatCurrency(Number(e.amount), e.currency_code || currency)}) is ${ratio.toFixed(1)}x your usual ${name.toLowerCase()} spend.`,
-      confidence_score: Math.min(0.95, 0.6 + Math.max(0, ratio - 1) * 0.1),
-      suggested_action: suggested,
-      alternative_amount: Number((Number(e.amount) * 0.7).toFixed(2)),
+      reason: `"${e.description || name}" (${formatCurrency(finiteNumber(e.amount), e.currency_code || currency)}) is ${ratio.toFixed(1)}x your usual ${name.toLowerCase()} spend.`,
+        confidence_score: Math.min(0.95, 0.6 + Math.min(0.35, Math.max(0, ratio - 1) * 0.1)),
+        suggested_action: suggested,
+        alternative_amount: Number((finiteNumber(e.amount) * 0.7).toFixed(2)),
       is_resolved: false, created_at: e.expense_date,
     }
   })
@@ -303,8 +332,8 @@ export default function AIInsightsPage() {
     }] : []),
     ...(anomalies.length > 0 ? [{
       id: 'live-rec-anom', household_id: householdId || '', title: 'Review unusual purchases',
-      description: `You have ${anomalies.length} unusually high purchase${anomalies.length === 1 ? '' : 's'}. Cutting them by 30% could save about ${formatCurrency(anomalies.reduce((s, e) => s + Number(e.amount), 0) * 0.3, currency)}.`,
-      recommendation_type: 'behavioral', potential_savings: Number((anomalies.reduce((s, e) => s + Number(e.amount), 0) * 0.3).toFixed(2)), category_id: null, is_implemented: false, created_at: new Date().toISOString(),
+      description: `You have ${anomalies.length} unusually high purchase${anomalies.length === 1 ? '' : 's'}. Cutting them by 30% could save about ${formatCurrency(anomalies.reduce((s, e) => s + finiteNumber(e.amount), 0) * 0.3, currency)}.`,
+      recommendation_type: 'behavioral', potential_savings: Number((anomalies.reduce((s, e) => s + finiteNumber(e.amount), 0) * 0.3).toFixed(2)), category_id: null, is_implemented: false, created_at: new Date().toISOString(),
     }] : []),
     ...(topIncrease ? [{
       id: 'live-rec-trend', household_id: householdId || '', title: `Cap ${topIncrease.name} spending`,
@@ -313,8 +342,8 @@ export default function AIInsightsPage() {
     }] : []),
     ...(!topCat && liveExpenses.length === 0 ? [] : biggestThisMonth.length > 0 ? [{
       id: 'live-rec-big', household_id: householdId || '', title: 'Plan your biggest expenses',
-      description: `Your largest expense this month was "${biggestThisMonth[0].description || topCatName}" at ${formatCurrency(Number(biggestThisMonth[0].amount), biggestThisMonth[0].currency_code || currency)}. Planning big purchases in advance usually prevents overspend.`,
-      recommendation_type: 'planning', potential_savings: Number((Number(biggestThisMonth[0].amount) * 0.1).toFixed(2)), category_id: null, is_implemented: false, created_at: new Date().toISOString(),
+      description: `Your largest expense this month was "${biggestThisMonth[0].description || topCatName}" at ${formatCurrency(finiteNumber(biggestThisMonth[0].amount), biggestThisMonth[0].currency_code || currency)}. Planning big purchases in advance usually prevents overspend.`,
+      recommendation_type: 'planning', potential_savings: Number((finiteNumber(biggestThisMonth[0].amount) * 0.1).toFixed(2)), category_id: null, is_implemented: false, created_at: new Date().toISOString(),
     }] : []),
   ].filter((r, i, arr) => arr.findIndex((x) => x.id === r.id) === i)
 
@@ -384,7 +413,7 @@ export default function AIInsightsPage() {
     const lower = q.toLowerCase()
     const top3 = topCategories.slice(0, 3)
     const budgetHot = [...overBudget, ...nearBudget][0]
-    let reply = `You've spent ${formatCurrency(thisMonthTotal, currency)} this month across ${thisMonthExpenses.length} transactions. Projected month-end: ${formatCurrency(projected30Day, currency)}.`
+    let reply = `You've spent ${formatCurrency(thisMonthTotal, currency)} this month through day ${dayOfMonth} across ${thisMonthExpenses.length} transactions. Projected month-end: ${formatCurrency(projected30Day, currency)}.`
     let meta = `Based on ${thisMonthExpenses.length} txns this month`
 
     if (lower.includes('top') || lower.includes('most') || lower.includes('highest') || lower.includes('where') || lower.includes('category')) {
@@ -402,22 +431,22 @@ export default function AIInsightsPage() {
       meta = `Potential: ${formatCurrency(totalPotentialSavings, currency)}/mo`
     } else if (lower.includes('anomal') || lower.includes('spike') || lower.includes('unusual') || lower.includes('weird') || lower.includes('review')) {
       reply = anomalies.length > 0
-        ? `I found ${anomalies.length} unusual expense(s):\n${anomalies.slice(0, 3).map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(Number(e.amount), e.currency_code || currency)}`).join('\n')}\nTip: review these first for quick savings.`
+        ? `I found ${anomalies.length} unusual expense(s):\n${anomalies.slice(0, 3).map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(finiteNumber(e.amount), e.currency_code || currency)}`).join('\n')}\nTip: review these first for quick savings.`
         : 'No unusual spending spikes detected based on your history. Your spending looks consistent.'
       meta = `${anomalies.length} flagged`
     } else if (lower.includes('compare') || lower.includes('last month') || lower.includes('trend') || lower.includes('vs')) {
-      reply = prevMonthTotal > 0
-        ? `This month: ${formatCurrency(thisMonthTotal, currency)} so far. Last month: ${formatCurrency(prevMonthTotal, currency)}. That's ${Math.abs(monthChange).toFixed(0)}% ${monthChange <= 0 ? 'lower' : 'higher'} so far.${topIncrease ? ` Biggest increase: ${topIncrease.name} (+${formatCurrency(topIncrease.delta, currency)}).` : ''}`
-        : `You've spent ${formatCurrency(thisMonthTotal, currency)} this month. I need last month's data for a full comparison.`
-      meta = prevMonthTotal > 0 ? `${monthChange <= 0 ? 'Down' : 'Up'} ${Math.abs(monthChange).toFixed(0)}%` : 'No last-month baseline'
+      reply = monthChange.comparable
+        ? `This month through day ${dayOfMonth}: ${formatCurrency(thisMonthTotal, currency)}. Last month through day ${comparisonDays}: ${formatCurrency(prevMonthToDate, currency)}. That's ${monthChange.label} ${monthChange.direction === 'flat' ? 'the same' : monthChange.direction}.${topIncrease ? ` Biggest increase: ${topIncrease.name} (+${formatCurrency(topIncrease.delta, currency)}).` : ''}`
+        : `You've spent ${formatCurrency(thisMonthTotal, currency)} this month. There was no spending on this day last month, so a percentage change is not meaningful.`
+      meta = prevMonthToDate > 0 ? `${monthChange.direction === 'flat' ? 'Steady' : monthChange.direction === 'lower' ? 'Down' : 'Up'} ${monthChange.label}` : 'No last-month baseline'
     } else if (lower.includes('budget') || lower.includes('limit')) {
       reply = budgetRisks.length > 0
-        ? `Budget watch:\n${budgetRisks.slice(0, 3).map((b) => `• ${b.name}: ${b.pct.toFixed(0)}% used (${formatCurrency(b.spent, currency)} / ${formatCurrency(b.limit, currency)})`).join('\n')}${overBudget.length > 0 ? `\nAction: pause non-essential ${overBudget[0].name} spending.` : ''}`
+        ? `Budget watch:\n${budgetRisks.slice(0, 3).map((b) => `• ${b.name}: ${b.pct > 100 ? `${(b.pct - 100).toFixed(0)}% over` : `${b.pct.toFixed(0)}% used`} (${formatCurrency(b.spent, currency)} / ${formatCurrency(b.limit, currency)})`).join('\n')}${overBudget.length > 0 ? `\nAction: pause non-essential ${overBudget[0].name} spending.` : ''}`
         : 'No budgets found yet. Set a budget to get limit alerts and smarter advice.'
-      meta = budgetHot ? `${budgetHot.name} at ${budgetHot.pct.toFixed(0)}%` : 'No budgets'
+      meta = budgetHot ? `${budgetHot.name} ${budgetHot.pct > 100 ? `${(budgetHot.pct - 100).toFixed(0)}% over` : `at ${budgetHot.pct.toFixed(0)}%`}` : 'No budgets'
     } else if (lower.includes('big') || lower.includes('largest') || lower.includes('expensive')) {
       reply = biggestThisMonth.length > 0
-        ? `Largest expenses this month:\n${biggestThisMonth.map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(Number(e.amount), e.currency_code || currency)}`).join('\n')}`
+        ? `Largest expenses this month:\n${biggestThisMonth.map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(finiteNumber(e.amount), e.currency_code || currency)}`).join('\n')}`
         : 'No expenses recorded this month yet.'
       meta = 'Top 3 purchases'
     } else if (lower.includes('forecast') || lower.includes('project') || lower.includes('end of month')) {
@@ -509,9 +538,9 @@ export default function AIInsightsPage() {
           <p className="font-body text-body-sm text-light-on-surface-variant">Based on your current daily pace</p>
         </article>
         <article className="flex flex-col justify-between gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
-          <div className="flex items-center justify-between"><p className="font-label text-label-md text-light-primary">Vs last month</p>{monthChange <= 0 ? <TrendingDown className="h-[18px] w-[18px] text-light-secondary" aria-hidden="true" /> : <TrendingUp className="h-[18px] w-[18px] text-light-on-surface-variant" aria-hidden="true" />}</div>
-          <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">{prevMonthTotal > 0 ? `${Math.abs(monthChange).toFixed(0)}%` : '—'}</p>
-          <p className="font-body text-body-sm text-light-on-surface-variant">{prevMonthTotal > 0 ? `${monthChange <= 0 ? 'Lower' : 'Higher'} than last month so far` : 'No last-month data yet'}</p>
+          <div className="flex items-center justify-between"><p className="font-label text-label-md text-light-primary">Vs last month</p>{monthChange.direction === 'lower' ? <TrendingDown className="h-[18px] w-[18px] text-light-secondary" aria-hidden="true" /> : <TrendingUp className="h-[18px] w-[18px] text-light-on-surface-variant" aria-hidden="true" />}</div>
+          <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">{prevMonthToDate > 0 ? `${monthChange.direction === 'flat' ? '0%' : monthChange.label}` : '—'}</p>
+          <p className="font-body text-body-sm text-light-on-surface-variant">{prevMonthToDate > 0 ? `${monthChange.direction === 'flat' ? 'Same' : monthChange.direction === 'lower' ? 'Lower' : 'Higher'} than the same day last month` : 'No same-day baseline yet'}</p>
         </article>
         <article className="flex flex-col justify-between gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
           <div className="flex items-center justify-between"><p className="font-label text-label-md text-light-primary">Savings opportunity</p><Target className="h-[18px] w-[18px] text-light-primary" aria-hidden="true" /></div>
@@ -574,7 +603,7 @@ export default function AIInsightsPage() {
                 {[...overBudget, ...nearBudget].slice(0, 3).map((b) => (
                   <div key={b.name} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-light-surface-container-lowest/80 px-3 py-2">
                     <p className="font-body text-body-sm text-light-on-surface"><span className="font-medium">{b.name}</span> <span className="text-light-on-surface-variant">— {formatCurrency(b.spent, currency)} of {formatCurrency(b.limit, currency)}</span></p>
-                    <span className={`rounded-full px-2 py-0.5 font-label text-label-md ${b.pct >= 100 ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container-high text-light-on-surface'}`}>{b.pct.toFixed(0)}% used</span>
+                    <span className={`rounded-full px-2 py-0.5 font-label text-label-md ${b.pct >= 100 ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container-high text-light-on-surface'}`}>{b.pct <= 100 ? `${b.pct.toFixed(0)}% used` : `${(b.pct - 100).toFixed(0)}% over budget`}</span>
                   </div>
                 ))}
               </div>

@@ -238,6 +238,76 @@ export interface Database {
           updated_at?: string
         }
       }
+      notification_preferences: {
+        Row: {
+          user_id: string
+          budget_email_alerts: boolean
+          ai_anomaly_email_alerts: boolean
+          weekly_summary_email_alerts: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          budget_email_alerts?: boolean
+          ai_anomaly_email_alerts?: boolean
+          weekly_summary_email_alerts?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          budget_email_alerts?: boolean
+          ai_anomaly_email_alerts?: boolean
+          weekly_summary_email_alerts?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      budget_notification_log: {
+        Row: {
+          id: string
+          household_id: string
+          budget_id: string
+          user_id: string
+          period_start: string
+          notification_type: 'warning' | 'exceeded'
+          status: 'pending' | 'sent' | 'failed'
+          spent_amount: number
+          budget_amount: number
+          sent_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          household_id: string
+          budget_id: string
+          user_id: string
+          period_start: string
+          notification_type: 'warning' | 'exceeded'
+          status?: 'pending' | 'sent' | 'failed'
+          spent_amount?: number
+          budget_amount?: number
+          sent_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          household_id?: string
+          budget_id?: string
+          user_id?: string
+          period_start?: string
+          notification_type?: 'warning' | 'exceeded'
+          status?: 'pending' | 'sent' | 'failed'
+          spent_amount?: number
+          budget_amount?: number
+          sent_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+      }
       recurring_rules: {
         Row: {
           id: string
