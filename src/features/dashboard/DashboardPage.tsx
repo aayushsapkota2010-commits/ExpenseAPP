@@ -162,7 +162,7 @@ export default function DashboardPage() {
 
       const { data: recent } = await supabase
         .from('expenses')
-        .select('id, description, amount, currency_code, expense_date, source, bank_transaction_id, categories(name)')
+        .select('id, description, amount, amount_base, currency_code, expense_date, source, bank_transaction_id, categories(name)')
         .eq('household_id', householdId)
         .order('expense_date', { ascending: false })
         .order('created_at', { ascending: false })
@@ -496,7 +496,7 @@ export default function DashboardPage() {
                         />
                       </td>
                       <td className="whitespace-nowrap py-3.5 pl-gutter-md text-right font-headline text-title-md tabular-nums text-light-on-surface">
-                        {formatCurrency(expense.amount, expense.currency_code)}
+                        {formatCurrency(Number((expense as any).amount_base ?? expense.amount))}
                       </td>
                     </tr>
                   ))}

@@ -1,0 +1,93 @@
+﻿import { supabase } from '../supabase/client'
+
+export type PlanInfo = {
+  plan: 'free' | 'pro'
+  status: string
+  current_period_end: string | null
+  cancel_at_period_end: boolean
+  is_pro: boolean
+  household_limit: number
+  monthly_expense_limit: number
+  ai_enabled: boolean
+}
+
+export type UsageInfo = {
+  households_owned: number
+  expenses_this_month: number
+  month_start: string
+}
+
+export const FREE_PLAN: PlanInfo = {
+  plan: 'free',
+  status: 'active',
+  current_period_end: null,
+  cancel_at_period_end: false,
+  is_pro: false,
+  household_limit: 1,
+  monthly_expense_limit: 100,
+  ai_enabled: false,
+}
+
+export async function fetchMyPlan(): Promise<PlanInfo> {
+  const { data, error } = await (supabase as any).rpc('get_my_plan')
+  if (error) {
+    console.warn('get_my_plan failed, defaulting to free:', error.message)
+    return FREE_PLAN
+  }
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) return FREE_PLAN
+  return {
+    plan: row.plan === 'pro' ? 'pro' : 'free',
+    status: row.status || 'active',
+    current_period_end: row.current_period_end ?? null,
+    cancel_at_period_end: !!row.cancel_at_period_end,
+    is_pro: !!row.is_pro,
+    household_limit: Number(row.household_limit ?? 1),
+    monthly_expense_limit: Number(row.monthly_expense_limit ?? 100),
+    ai_enabled: !!row.ai_enabled,
+  }
+}
+
+export async function fetchMyUsage(): Promise<UsageInfo> {
+  const { data, error } = await (supabase as any).rpc('get_my_usage')
+  if (error) {
+    return { households_owned: 0, expenses_this_month: 0, month_start: new Date().toISOString().slice(0, 10) }
+  }
+  const row = Array.isArray(data) ? data[0] : data
+  return {
+    households_owned: Number(row?.households_owned ?? 0),
+    expenses_this_month: Number(row?.expenses_this_month ?? 0),
+    month_start: row?.month_start ?? new Date().toISOString().slice(0, 10),
+  }
+}
+
+async function readFunctionError(error: any, fallback: string): Promise<never> {
+  const ctx = error?.context
+  if (ctx && typeof ctx.clone === 'function') {
+    try {
+      const payload = await ctx.clone().json()
+      if (payload?.error) throw new Error(String(payload.error))
+    } catch (e) {
+      if (e instanceof Error && e.message && e.message !== error.message) throw e
+    }
+  }
+  throw new Error(error?.message || fallback)
+}
+
+export async function startCheckout(priceId?: string): Promise<string> {
+  const { data, error } = await supabase.functions.invoke('create-checkout-session', {
+    body: { priceId },
+  })
+  if (error) await readFunctionError(error, 'Could not start checkout')
+  const url = (data as any)?.url
+  if (!url) throw new Error('Checkout URL missing')
+  return url
+}
+
+export async function openBillingPortal(): Promise<string> {
+  const { data, error } = await supabase.functions.invoke('create-portal-session', { body: {} })
+  if (error) await readFunctionError(error, 'Could not open billing portal')
+  const url = (data as any)?.url
+  if (!url) throw new Error('Portal URL missing')
+  return url
+}

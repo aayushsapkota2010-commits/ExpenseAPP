@@ -3,8 +3,13 @@ import { Toaster } from 'sonner'
 import router from '../app/routes'
 import { ErrorBoundary } from '../shared/components/ErrorBoundary'
 import { AppAlertBanner } from '../shared/components/AppAlertBanner'
+import { useHousehold } from '../shared/hooks/useHousehold'
+import { setDisplayCurrency } from '../shared/utils/currency'
 
 function App() {
+  const { household } = useHousehold()
+  setDisplayCurrency(household?.currency_code)
+
   return (
     <>
       <AppAlertBanner />

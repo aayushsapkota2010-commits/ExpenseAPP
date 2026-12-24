@@ -28,7 +28,7 @@ Replace with your actual values from step 2.
 ## 4. Run Database Migration
 
 1. In Supabase dashboard, go to **SQL Editor** (left sidebar)
-2. Run the files in `supabase/migrations/` in numeric order, ending with `008_budget_alert_repeat_notifications.sql`
+2. Run the files in `supabase/migrations/` in numeric order, ending with `009_receipts_and_bill_renewals.sql`
 3. Paste each file's entire contents into the SQL Editor and click **Run**
 
 This creates:
@@ -44,6 +44,8 @@ This creates:
 - `audit_logs` - Change tracking
 - `notification_preferences` - Per-user email alert preferences
 - `budget_notification_log` - Sent/warning alert history to prevent duplicate emails
+- `bill_reminder_log` - Sent bill renewal reminders to prevent duplicate emails
+- A public `receipts` Storage bucket for uploaded receipt images/PDFs (10 MB limit)
 
 Plus Row Level Security (RLS) policies so users can only access their own household's data.
 
@@ -129,6 +131,77 @@ SELECT cron.schedule(
 );
 ```
 
+## 9. Set Up AI Insights, Receipt OCR, and Live Exchange Rates (Optional)
+
+Deploy the Week 3–4 Edge Functions:
+
+```powershell
+supabase functions deploy ai-assistant
+supabase functions deploy exchange-rates
+supabase functions deploy bill-reminders
+supabase functions deploy budget-alerts
+```
+
+Set the AI secret in Supabase **Project Settings → Edge Functions → Secrets** (or with the CLI). Never put it in the client `.env`:
+
+```powershell
+supabase secrets set OPENAI_API_KEY=sk-your-key-here
+```
+
+`ai-assistant` powers AI Insights (`scan`, `chat`) and receipt OCR (`ocr`) using `gpt-4o-mini`. If the function is unavailable or `OPENAI_API_KEY` is missing, AI Insights falls back to on-device analysis and the chat falls back to built-in answers.
+
+`exchange-rates` calls Frankfurter live and caches results in `exchange_rates`; no API key is required. If the function is not deployed yet, the client falls back to Frankfurter directly, then to the last cached rate. Household currency from Settings is used as the base currency for expense history, reports, quick add, recurring entries, and new expenses.
+
+Bill renewal emails use the same Resend secrets as budget alerts (`RESEND_API_KEY`, `NOTIFICATION_FROM_EMAIL`, `NOTIFICATION_APP_URL`). Users can disable them under **Settings → Notifications → Bill renewal reminders**. The **Remind me** button on Recurring expenses sends reminders for bills due in the next 7 days.
+
+To automate bill reminders, add this cron job:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+CREATE EXTENSION IF NOT EXISTS pg_net;
+
+SELECT cron.schedule(
+  'send-bill-reminders',
+  '30 0 * * *',
+  $$
+  SELECT net.http_post(
+    url := 'https://your-project-ref.supabase.co/functions/v1/bill-reminders',
+    headers := '{"Content-Type": "application/json", "Authorization": "Bearer your-service-role-key"}'::jsonb,
+    body := '{}'::jsonb
+  );
+  $$
+);
+```
+
+## 9b. Billing & Monetization (Week 5–6)
+
+Migration `010_monetization.sql` is applied. Deploy the billing functions:
+
+```powershell
+supabase functions deploy create-checkout-session
+supabase functions deploy create-portal-session
+supabase functions deploy stripe-webhook
+```
+
+Set the Stripe secrets (never in client `.env`):
+
+```powershell
+supabase secrets set STRIPE_SECRET_KEY=sk_live_or_test_...
+supabase secrets set STRIPE_PRICE_ID=price_your_pro_monthly_price
+supabase secrets set STRIPE_WEBHOOK_SECRET=whsec_...
+supabase secrets set SITE_URL=https://your-app-url
+```
+
+In Stripe Dashboard → Developers → Webhooks, add endpoint
+`https://usrdwslktywsdrhyhoyf.supabase.co/functions/v1/stripe-webhook` for
+`checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`.
+
+Free tier: 1 household, 100 expenses/month, no AI features (enforced by DB triggers and `ai-assistant`). Pro ($8/mo): unlimited households/expenses + AI. Set an admin by running `update public.profiles set is_admin = true where id = '<user-uuid>';` to access `/admin`.
+
+## 10. Exports
+
+Reports can export the selected period as CSV or PDF. PDF export is generated in the browser with `jspdf`; both exports use the household currency and base-currency amounts.
+
 ## Features
 
 - **Authentication**: Email/password signup, login, password reset
@@ -137,8 +210,12 @@ SELECT cron.schedule(
 - **Categories**: Default categories auto-created with each household
 - **Budgets**: Set spending limits per category with progress tracking
 - **Budget Email Alerts**: Email household members at 75% and over the limit
-- **Recurring Rules**: Define automatic recurring expenses (rent, subscriptions, etc.)
-- **Reports**: Spending analytics with pie charts and monthly trends
+- **Recurring Rules**: Define automatic recurring expenses (rent, subscriptions, etc.) with email renewal reminders
+- **AI Insights**: OpenAI-powered scan/chat with on-device fallback
+- **Receipt OCR**: Upload a receipt in the expense form to prefill amount, merchant, and date
+- **Live Currency Conversion**: Frankfurter-backed rates with household base currency
+- **Reports**: Spending analytics, pie charts, monthly trends, CSV and PDF exports
+- **Pagination**: 5 or 8 rows per page for expenses and bank transactions
 - **PWA**: Offline support with IndexedDB and background sync
 
 ## Troubleshooting

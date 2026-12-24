@@ -23,6 +23,8 @@ import { formatMaskedAccountNumber } from '../../shared/utils/bankAccounts'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { parseNaturalLanguageExpense } from '../../shared/utils/aiExpenseParser'
 import { parseExpensesCsv } from '../../shared/utils/csvImport'
+import { useExchangeRate } from '../../shared/hooks/useExchangeRate'
+import { resolveExchangeRate } from '../../lib/exchange/rates'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
 import { syncBankTransactionToExpense } from '../../lib/banking/sync'
 import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
@@ -35,7 +37,7 @@ function monthRange(month: string | null | undefined) {
   return { start, end }
 }
 
-const PAGE_SIZE = 15
+const PAGE_SIZES = [5, 8]
 
 const inputClass =
   'w-full rounded-xl border border-light-outline-variant/50 bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 transition-colors duration-150 focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary'
@@ -64,6 +66,7 @@ export default function ExpensesPage() {
   const [minAmount, setMinAmount] = useState('')
   const [maxAmount, setMaxAmount] = useState('')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0])
   const [aiInput, setAiInput] = useState('')
 
   const { data: householdCategories = [] } = useQuery({
@@ -128,6 +131,7 @@ export default function ExpensesPage() {
   const isLoading = householdLoading || expensesLoading
 
   const parsedAi = aiInput.trim() ? parseNaturalLanguageExpense(aiInput, householdCategories) : null
+  const quickAddRateQuery = useExchangeRate(parsedAi?.currency_code, household?.currency_code)
 
   const aiQuickAddMutation = useMutation({
     mutationFn: async () => {
@@ -146,9 +150,14 @@ export default function ExpensesPage() {
       })
       const res = await syncBankTransactionToExpense(user.id, txn)
       if (res.status !== 'imported' || !res.expenseId) throw new Error(res.error || 'Failed to sync expense')
-      const rate = parsedAi.currency_code === 'USD' ? 1 : 0.85
-      if (parsedAi.currency_code !== 'USD') {
-        await (supabase.from('expenses') as any).update({ currency_code: parsedAi.currency_code, amount_base: parsedAi.amount * rate, exchange_rate: rate }).eq('id', res.expenseId)
+      const baseCurrency = household?.currency_code || 'USD'
+      const fromCurrency = parsedAi.currency_code || baseCurrency
+      const resolved = await resolveExchangeRate(fromCurrency, baseCurrency, quickAddRateQuery.data)
+      if (resolved.source === 'fallback') {
+        toast.warning('Live rate unavailable; saved at 1:1 — check the amount before submitting again')
+      }
+      if (fromCurrency !== baseCurrency) {
+        await (supabase.from('expenses') as any).update({ currency_code: fromCurrency, amount_base: parsedAi.amount * resolved.rate, exchange_rate: resolved.rate }).eq('id', res.expenseId)
       }
       await checkBudgetAlerts(householdId)
     },
@@ -246,9 +255,9 @@ export default function ExpensesPage() {
     ).entries()
   )
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
-  const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+  const paginated = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
   const hasActiveFilters = Boolean(search || categoryFilter !== 'all' || accountFilter !== 'all' || dateFrom || dateTo || minAmount || maxAmount)
 
@@ -390,7 +399,7 @@ export default function ExpensesPage() {
         {parsedAi && (
           <div className="flex flex-wrap items-center gap-gutter-sm font-body text-body-sm text-light-on-surface-variant">
             <span className="rounded-full bg-light-secondary-container/50 px-2.5 py-1 font-label text-label-md text-light-on-secondary-container">
-              {parsedAi.amount ? formatCurrency(parsedAi.amount, parsedAi.currency_code) : 'No amount detected'}
+              {parsedAi.amount ? formatCurrency(parsedAi.amount) : 'No amount detected'}
             </span>
             <span className="rounded-full bg-light-surface-container-low px-2.5 py-1 font-label text-label-md text-light-on-surface">
               {parsedAi.suggestedCategoryName || 'Uncategorized'} ({Math.round(parsedAi.confidence * 100)}% match)
@@ -600,7 +609,7 @@ export default function ExpensesPage() {
                     />
                   </td>
                   <td className="whitespace-nowrap px-gutter-lg py-4 text-right font-headline text-title-md tabular-nums text-light-on-surface">
-                    {formatCurrency(expense.amount, expense.currency_code)}
+                    {formatCurrency(Number(expense.amount_base ?? expense.amount))}
                   </td>
                   <td className="px-gutter-lg py-4 text-right">
                     {isViewingShared ? (
@@ -653,12 +662,25 @@ export default function ExpensesPage() {
           </table>
         </div>
 
-        {filtered.length > PAGE_SIZE && (
+        {filtered.length > 0 && (
           <div className="mt-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm font-body text-body-sm text-light-on-surface-variant">
             <span className="tabular-nums">
-              Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} of {filtered.length}
+              Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} of {filtered.length}
             </span>
             <div className="flex items-center gap-gutter-sm">
+              <label className="inline-flex items-center gap-gutter-xs">
+                Rows per page
+                <select
+                  value={pageSize}
+                  onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
+                  aria-label="Rows per page"
+                  className="rounded-full border border-light-outline-variant/50 bg-light-surface-container-low px-2 py-1 font-label text-label-md text-light-on-surface"
+                >
+                  {PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>{size}</option>
+                  ))}
+                </select>
+              </label>
               <button
                 type="button"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}

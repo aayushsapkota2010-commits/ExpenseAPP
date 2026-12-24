@@ -1,6 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ChevronLeft,
+  ChevronRight,
   FileUp,
   Landmark,
   Pencil,
@@ -20,7 +22,8 @@ import { supabase } from '../../lib/supabase/client'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
 import { DEMO_BANKS } from '../../lib/banking/types'
 import type { BankAccount, BankTransaction } from '../../lib/banking/types'
-import { computeFinancialSummary, formatINR } from '../../lib/banking/analytics'
+import { computeFinancialSummary } from '../../lib/banking/analytics'
+import { formatCurrency, getDisplayCurrency } from '../../shared/utils/currency'
 import { syncAllPendingImports, syncBankTransactionToExpense } from '../../lib/banking/sync'
 import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
 import { cn } from '../../shared/components/ui/button'
@@ -30,6 +33,7 @@ import type { UpiSourceApp } from '../../lib/upi/types'
 import { getBankLogo, getUpiLogo } from '../../shared/utils/brandLogos'
 import BankAccountLabel from '../../shared/components/BankAccountLabel'
 
+const TRANSACTION_PAGE_SIZES = [5, 8]
 const DEFAULT_CATS = ['Income', 'Food & Dining', 'Bills & Utilities', 'Shopping', 'Transportation', 'Entertainment', 'Other']
 const UPI_APPS: Array<{ id: UpiSourceApp; label: string; short: string; bg: string; fg: string }> = [
   { id: 'google_pay', label: 'Google Pay', short: 'G', bg: '#E8F0FE', fg: '#1A73E8' },
@@ -140,6 +144,8 @@ export default function BankAccountsPage() {
   const [showUpi, setShowUpi] = useState(false)
   const [editingTxn, setEditingTxn] = useState<BankTransaction | null>(null)
   const [filter, setFilter] = useState({ q: '', type: 'all', category: 'all', account: 'all' })
+  const [txnPage, setTxnPage] = useState(1)
+  const [txnPageSize, setTxnPageSize] = useState(TRANSACTION_PAGE_SIZES[0])
   const [form, setForm] = useState<{ bankName: string; accountType: 'savings' | 'current'; displayName: string; openingBalance: string }>({ bankName: DEMO_BANKS[0].name, accountType: 'savings', displayName: '', openingBalance: '50000' })
   const [txnForm, setTxnForm] = useState({ accountId: '', description: '', merchantName: '', amount: '', txnType: 'DEBIT' as 'CREDIT' | 'DEBIT', categoryName: 'Food & Dining', txnDate: new Date().toISOString().slice(0, 10) })
   const [upiSms, setUpiSms] = useState('')
@@ -315,6 +321,13 @@ export default function BankAccountsPage() {
     return matchQ && matchType && matchCat && matchAcc
   })
 
+  const totalTxnPages = Math.max(1, Math.ceil(filtered.length / txnPageSize))
+  const currentTxnPage = Math.min(txnPage, totalTxnPages)
+  const paginatedTransactions = filtered.slice(
+    (currentTxnPage - 1) * txnPageSize,
+    currentTxnPage * txnPageSize
+  )
+
   const openAddTxn = (accountId?: string) => {
     setEditingTxn(null)
     setTxnForm({ accountId: accountId || (visibleAccounts[0] as any)?.id || '', description: '', merchantName: '', amount: '', txnType: 'DEBIT', categoryName: 'Food & Dining', txnDate: new Date().toISOString().slice(0, 10) })
@@ -397,7 +410,7 @@ export default function BankAccountsPage() {
         <article className="flex h-full flex-col justify-between gap-gutter-sm rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
           <h2 className="font-label text-label-md text-light-on-surface-variant">Total bank balance</h2>
           <div>
-            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">{formatINR(summary.currentBalance)}</p>
+            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">{formatCurrency(summary.currentBalance)}</p>
             <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">Across demo &amp; imported accounts</p>
           </div>
         </article>
@@ -405,7 +418,7 @@ export default function BankAccountsPage() {
         <article className="flex h-full flex-col justify-between gap-gutter-sm rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
           <h2 className="font-label text-label-md text-light-on-surface-variant">Monthly credits</h2>
           <div>
-            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">{formatINR(summary.totalMonthlyIncome)}</p>
+            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">{formatCurrency(summary.totalMonthlyIncome)}</p>
             <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">This month (actual)</p>
           </div>
         </article>
@@ -413,7 +426,7 @@ export default function BankAccountsPage() {
         <article className="flex h-full flex-col justify-between gap-gutter-sm rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
           <h2 className="font-label text-label-md text-light-on-surface-variant">Monthly debits</h2>
           <div>
-            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">{formatINR(summary.totalMonthlyExpenses)}</p>
+            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">{formatCurrency(summary.totalMonthlyExpenses)}</p>
             <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">This month (actual)</p>
           </div>
         </article>
@@ -422,7 +435,7 @@ export default function BankAccountsPage() {
           <h2 className="font-label text-label-md text-light-on-surface-variant">Net savings</h2>
           <div>
             <p className={cn('font-headline text-headline-lg tabular-nums', summary.netMonthlySavings < 0 ? 'text-light-error' : 'text-light-on-surface')}>
-              {formatINR(summary.netMonthlySavings)}
+              {formatCurrency(summary.netMonthlySavings)}
             </p>
             <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
               {summary.netMonthlySavings >= 0 ? 'Income minus expenses' : 'Overspending this month'}
@@ -485,7 +498,7 @@ export default function BankAccountsPage() {
               </div>
 
               <p className="font-headline text-headline-md tabular-nums text-light-on-surface">
-                {isUpiTracker ? 'Imported history' : formatINR(safeNumber(a.current_balance))}
+                {isUpiTracker ? 'Imported history' : formatCurrency(safeNumber(a.current_balance))}
               </p>
 
               <div className="flex items-center gap-1.5">
@@ -543,12 +556,12 @@ export default function BankAccountsPage() {
               placeholder="Search transactions..."
               aria-label="Search demo transactions"
               value={filter.q}
-              onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))}
+              onChange={(e) => { setFilter((f) => ({ ...f, q: e.target.value })); setTxnPage(1) }}
               className="min-w-[180px] flex-1 rounded-full border border-light-outline-variant/50 bg-light-surface-container-low px-3.5 py-1.5 font-body text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
             />
             <select
               value={filter.type}
-              onChange={(e) => setFilter((f) => ({ ...f, type: e.target.value }))}
+              onChange={(e) => { setFilter((f) => ({ ...f, type: e.target.value })); setTxnPage(1) }}
               className={filterClass}
               aria-label="Filter by transaction type"
             >
@@ -558,7 +571,7 @@ export default function BankAccountsPage() {
             </select>
             <select
               value={filter.category}
-              onChange={(e) => setFilter((f) => ({ ...f, category: e.target.value }))}
+              onChange={(e) => { setFilter((f) => ({ ...f, category: e.target.value })); setTxnPage(1) }}
               className={filterClass}
               aria-label="Filter by category"
             >
@@ -567,7 +580,7 @@ export default function BankAccountsPage() {
             </select>
             <select
               value={filter.account}
-              onChange={(e) => setFilter((f) => ({ ...f, account: e.target.value }))}
+              onChange={(e) => { setFilter((f) => ({ ...f, account: e.target.value })); setTxnPage(1) }}
               className={filterClass}
               aria-label="Filter by bank account"
             >
@@ -593,7 +606,7 @@ export default function BankAccountsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant/25">
-                {filtered.map((t) => {
+                {paginatedTransactions.map((t) => {
                   const imp: any = importByTxn.get(t.id)
                   return (
                     <tr key={t.id} className="transition-colors duration-150 hover:bg-light-surface-container-low/60">
@@ -622,7 +635,7 @@ export default function BankAccountsPage() {
                           t.txn_type === 'CREDIT' ? 'text-light-secondary' : 'text-light-on-surface'
                         )}
                       >
-                        {t.txn_type === 'CREDIT' ? '+' : '-'}{formatINR(safeNumber(t.amount))}
+                        {t.txn_type === 'CREDIT' ? '+' : '-'}{formatCurrency(safeNumber(t.amount))}
                       </td>
                       <td className="whitespace-nowrap py-3 pl-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
@@ -660,6 +673,50 @@ export default function BankAccountsPage() {
               </tbody>
             </table>
           </div>
+
+          {filtered.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-gutter-sm font-body text-body-sm text-light-on-surface-variant">
+              <span className="tabular-nums">
+                Showing {(currentTxnPage - 1) * txnPageSize + 1}–{Math.min(currentTxnPage * txnPageSize, filtered.length)} of {filtered.length}
+              </span>
+              <div className="flex items-center gap-gutter-sm">
+                <label className="inline-flex items-center gap-gutter-xs">
+                  Rows per page
+                  <select
+                    value={txnPageSize}
+                    onChange={(e) => { setTxnPageSize(Number(e.target.value)); setTxnPage(1) }}
+                    aria-label="Rows per page"
+                    className={filterClass}
+                  >
+                    {TRANSACTION_PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>{size}</option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setTxnPage((p) => Math.max(1, p - 1))}
+                  disabled={currentTxnPage <= 1}
+                  className={accountActionGhost}
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  Prev
+                </button>
+                <span className="font-label text-label-md tabular-nums text-light-on-surface">
+                  Page {currentTxnPage} of {totalTxnPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTxnPage((p) => Math.min(totalTxnPages, p + 1))}
+                  disabled={currentTxnPage >= totalTxnPages}
+                  className={accountActionGhost}
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -691,7 +748,7 @@ export default function BankAccountsPage() {
                   <option value="current">Current</option>
                 </select>
               </Field>
-              <Field label="Initial demo balance (INR)">
+              <Field label={`Initial demo balance (${getDisplayCurrency()})`}>
                 <Input type="number" min="0" value={form.openingBalance} onChange={(e) => setForm((f) => ({ ...f, openingBalance: e.target.value }))} className={inputClass} />
               </Field>
             </div>
@@ -737,7 +794,7 @@ export default function BankAccountsPage() {
                   <option value="CREDIT">Credit (income)</option>
                 </select>
               </Field>
-              <Field label="Amount (INR)">
+              <Field label={`Amount (${getDisplayCurrency()})`}>
                 <Input type="number" min="1" value={txnForm.amount} onChange={(e) => setTxnForm((f) => ({ ...f, amount: e.target.value }))} className={inputClass} />
               </Field>
             </div>
@@ -787,7 +844,7 @@ export default function BankAccountsPage() {
                         <LogoMark name={a.bank_name} size={28} />
                         <span className="truncate">{a.display_name}</span>
                         <span className="truncate text-slate-500">({a.bank_name})</span>
-                        <span className="ml-auto tabular-nums text-slate-500">{formatINR(safeNumber(a.current_balance))}</span>
+                        <span className="ml-auto tabular-nums text-slate-500">{formatCurrency(safeNumber(a.current_balance))}</span>
                       </span>
                     </SelectItem>
                   ))}
@@ -836,7 +893,7 @@ export default function BankAccountsPage() {
                     <option value="CREDIT">Received (credit)</option>
                   </select>
                 </Field>
-                <Field label="Amount (INR)">
+                <Field label={`Amount (${getDisplayCurrency()})`}>
                   <Input type="number" min="1" value={upiManual.amount} onChange={(e) => setUpiManual((f) => ({ ...f, amount: e.target.value }))} className={inputClass} />
                 </Field>
                 <Field label="Date">

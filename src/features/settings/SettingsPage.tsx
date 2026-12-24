@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
 import { useAuth } from '../../app/providers'
 import { useHousehold } from '../../shared/hooks/useHousehold'
+import { usePlan } from '../../shared/hooks/usePlan'
 import { CURRENCIES } from '../../shared/constants/currencies'
 import {
   loadNotificationPrefs,
@@ -10,8 +11,9 @@ import {
   saveNotificationPrefs,
   type NotificationPrefs,
 } from '../../lib/notifications/preferences'
-import { Bell, Lock, User, Wallet } from 'lucide-react'
+import { Bell, Copy, Lock, Sparkles, User, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
+import { openBillingPortal, startCheckout } from '../../lib/billing/plan'
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -24,9 +26,11 @@ const inputClass =
 export default function SettingsPage() {
   const { user } = useAuth()
   const { household, householdId } = useHousehold()
+  const { plan, usage } = usePlan()
   const queryClient = useQueryClient()
 
-  const [activeTab, setActiveTab] = useState<'profile' | 'currency' | 'notifications' | 'security'>('profile')
+  const [activeTab, setActiveTab] = useState<'profile' | 'currency' | 'billing' | 'notifications' | 'security'>('profile')
+  const [billingLoading, setBillingLoading] = useState<'checkout' | 'portal' | null>(null)
   const [fullName, setFullName] = useState('')
   const [currencyCode, setCurrencyCode] = useState('USD')
   const [newPassword, setNewPassword] = useState('')
@@ -110,9 +114,23 @@ export default function SettingsPage() {
   const tabs = [
     { id: 'profile' as const, label: 'Profile', icon: User, hide: false },
     { id: 'currency' as const, label: 'Household Currency', icon: Wallet, hide: !household },
+    { id: 'billing' as const, label: 'Plan & Billing', icon: Sparkles, hide: false },
     { id: 'notifications' as const, label: 'Notifications', icon: Bell, hide: false },
     { id: 'security' as const, label: 'Security', icon: Lock, hide: false },
   ].filter((t) => !t.hide)
+
+  const { data: referral } = useQuery({
+    queryKey: ['my-referral', user?.id],
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc('get_my_referral_stats')
+      if (error) return null
+      const row = Array.isArray(data) ? data[0] : data
+      return row as { referral_code: string; total_invited: number; activated_count: number } | null
+    },
+  })
+
+  const referralLink = referral?.referral_code ? `${window.location.origin}/register?ref=${referral.referral_code}` : ''
 
   const currentTab = tabs.some((t) => t.id === activeTab) ? activeTab : 'profile'
 
@@ -120,6 +138,7 @@ export default function SettingsPage() {
     { key: 'budgetAlerts' as const, label: 'Budget threshold alerts', desc: 'Alert when spending reaches 75% or exceeds budget' },
     { key: 'aiAnomalies' as const, label: 'AI anomaly alerts', desc: 'Notify when an expense spikes above category average' },
     { key: 'weeklySummary' as const, label: 'Weekly spending summary', desc: 'Receive a weekly digest of household expenses' },
+    { key: 'billRenewals' as const, label: 'Bill renewal reminders', desc: 'Email a reminder up to 7 days before a bill or subscription renews' },
   ]
 
   return (
@@ -247,6 +266,96 @@ export default function SettingsPage() {
                   {currencyMutation.isPending ? 'Updating...' : 'Update Currency'}
                 </button>
               </form>
+            </section>
+          )}
+
+          {currentTab === 'billing' && (
+            <section aria-label="Plan and billing" className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
+              <div className="border-b border-light-outline-variant/25 pb-gutter-sm">
+                <h2 className="font-headline text-headline-sm text-light-on-surface">Plan & Billing</h2>
+                <p className="font-body text-body-sm text-light-on-surface-variant">Your subscription, usage, and referral link.</p>
+              </div>
+
+              <div className="grid gap-gutter-md sm:grid-cols-2">
+                <div className="rounded-xl border border-light-outline-variant/30 bg-light-surface-container-low p-gutter-md">
+                  <p className="font-label text-label-md text-light-on-surface-variant">Current plan</p>
+                  <div className="mt-1 flex items-center gap-2">
+                    <span className="font-headline text-headline-sm text-light-on-surface">{plan.is_pro ? 'Pro' : 'Free'}</span>
+                    <span className={`inline-flex rounded-full px-2 py-0.5 font-label text-label-md ${plan.is_pro ? 'bg-light-primary-container/40 text-light-on-primary-container' : 'bg-light-surface-container-high text-light-on-surface-variant'}`}>
+                      {plan.status}
+                    </span>
+                  </div>
+                  <p className="mt-2 font-body text-body-sm text-light-on-surface-variant">
+                    {plan.is_pro
+                      ? (plan.cancel_at_period_end ? 'Cancels at period end' : 'Unlimited households, expenses, and AI features.')
+                      : '1 household · 100 expenses/month · AI locked.'}
+                  </p>
+                  {plan.current_period_end && (
+                    <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+                      Renews {new Date(plan.current_period_end).toLocaleDateString()}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-light-outline-variant/30 bg-light-surface-container-low p-gutter-md">
+                  <p className="font-label text-label-md text-light-on-surface-variant">Usage this month</p>
+                  <p className="mt-2 font-body text-body-md text-light-on-surface">
+                    <span className="font-semibold">{usage.expenses_this_month}</span>
+                    <span className="text-light-on-surface-variant"> / {plan.is_pro ? '∞' : plan.monthly_expense_limit} expenses</span>
+                  </p>
+                  <p className="mt-1 font-body text-body-md text-light-on-surface">
+                    <span className="font-semibold">{usage.households_owned}</span>
+                    <span className="text-light-on-surface-variant"> / {plan.is_pro ? '∞' : plan.household_limit} households owned</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-gutter-sm">
+                {plan.is_pro ? (
+                  <button
+                    type="button"
+                    disabled={billingLoading !== null}
+                    onClick={async () => { setBillingLoading('portal'); try { window.location.href = await openBillingPortal() } catch (e: any) { toast.error(e?.message || 'Could not open billing portal') } finally { setBillingLoading(null) } }}
+                    className={pillSecondary}
+                  >
+                    {billingLoading === 'portal' ? 'Opening…' : 'Manage billing'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={billingLoading !== null}
+                    onClick={async () => { setBillingLoading('checkout'); try { window.location.href = await startCheckout() } catch (e: any) { toast.error(e?.message || 'Could not start checkout') } finally { setBillingLoading(null) } }}
+                    className={pillPrimary}
+                  >
+                    {billingLoading === 'checkout' ? 'Redirecting…' : 'Upgrade to Pro — $8/mo'}
+                  </button>
+                )}
+                <a href="/pricing" className={pillSecondary}>View pricing</a>
+              </div>
+
+              <div className="border-t border-light-outline-variant/25 pt-gutter-md">
+                <p className="font-label text-label-lg text-light-on-surface">Invite friends</p>
+                <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+                  Share your link. When a friend signs up, it’s tracked in your referral stats.
+                </p>
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                  <input readOnly value={referralLink || 'Generating your link…'} className={`${inputClass} flex-1`} />
+                  <button
+                    type="button"
+                    disabled={!referralLink}
+                    onClick={async () => { await navigator.clipboard.writeText(referralLink); toast.success('Referral link copied') }}
+                    className={pillSecondary}
+                  >
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                    Copy
+                  </button>
+                </div>
+                {referral && (
+                  <p className="mt-2 font-body text-body-sm text-light-on-surface-variant">
+                    {referral.total_invited} invited · {referral.activated_count} activated
+                  </p>
+                )}
+              </div>
             </section>
           )}
 

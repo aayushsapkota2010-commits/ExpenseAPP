@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
-import { BarChart3, Download } from 'lucide-react'
+import { BarChart3, Download, FileText } from 'lucide-react'
 import { PieChart, Pie, Cell, AreaChart, Area, CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip } from 'recharts'
 import { formatCurrency } from '../../shared/utils/currency'
 import { useHousehold } from '../../shared/hooks/useHousehold'
+import { toast } from 'sonner'
 
 const COLORS = ['#0F766E', '#006C49', '#6CF8BB', '#A6F2D1', '#6F7973', '#B45309', '#823F3A']
 
@@ -41,6 +42,11 @@ function dominantCurrency(expenses: any[]) {
   return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0]
 }
 
+function baseAmount(expense: any) {
+  const value = Number(expense?.amount_base ?? expense?.amount)
+  return Number.isFinite(value) ? value : 0
+}
+
 export default function ReportsPage() {
   const { householdId, household, isLoading: householdLoading } = useHousehold()
   const [period, setPeriod] = useState<'month' | '3m' | '6m' | 'all'>('all')
@@ -51,7 +57,7 @@ export default function ReportsPage() {
     queryFn: async () => {
       const { data: e } = await supabase
         .from('expenses')
-        .select('amount, currency_code, expense_date, categories(name)')
+        .select('description, amount, amount_base, currency_code, expense_date, categories(name)')
         .eq('household_id', householdId!)
       return (e as any[]) || []
     },
@@ -98,7 +104,7 @@ export default function ReportsPage() {
   const categoryTotals: Record<string, number> = {}
   filteredExpenses.forEach((e: any) => {
     const cat = e.categories?.name || 'Uncategorized'
-    categoryTotals[cat] = (categoryTotals[cat] || 0) + Number(e.amount)
+    categoryTotals[cat] = (categoryTotals[cat] || 0) + baseAmount(e)
   })
 
   const pieData = Object.entries(categoryTotals)
@@ -108,9 +114,9 @@ export default function ReportsPage() {
 
   const thisMonthTotal = expenses
     .filter((e: any) => (e.expense_date || '').startsWith(currentMonthKey))
-    .reduce((sum: number, e: any) => sum + Number(e.amount), 0)
+    .reduce((sum: number, e: any) => sum + baseAmount(e), 0)
 
-  const totalFiltered = filteredExpenses.reduce((sum: number, e: any) => sum + Number(e.amount), 0)
+  const totalFiltered = filteredExpenses.reduce((sum: number, e: any) => sum + baseAmount(e), 0)
 
   const monthlyMap: Record<string, number> = {}
   for (let i = 5; i >= 0; i--) {
@@ -121,7 +127,7 @@ export default function ReportsPage() {
   expenses.forEach((e: any) => {
     const key = (e.expense_date || '').slice(0, 7)
     if (key in monthlyMap) {
-      monthlyMap[key] += Number(e.amount)
+      monthlyMap[key] += baseAmount(e)
     }
   })
 
@@ -135,11 +141,11 @@ export default function ReportsPage() {
 
   const exportToCSV = () => {
     const headers = ['Date', 'Category', 'Amount', 'Currency']
-    const rows = expenses.map((e: any) => [
+    const rows = filteredExpenses.map((e: any) => [
       e.expense_date || '',
       `"${(e.categories?.name || 'Uncategorized').replace(/"/g, '""')}"`,
-      Number(e.amount).toFixed(2),
-      e.currency_code || currency,
+      baseAmount(e).toFixed(2),
+      currency,
     ])
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -149,6 +155,114 @@ export default function ReportsPage() {
     link.download = `expenses-report-${currentMonthKey}.csv`
     link.click()
     URL.revokeObjectURL(url)
+  }
+
+  const exportToPDF = async () => {
+    const { jsPDF } = await import('jspdf')
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' })
+    const pageHeight = doc.internal.pageSize.getHeight()
+    const pageWidth = doc.internal.pageSize.getWidth()
+    const margin = 40
+    let y = margin
+    const generated = new Date().toISOString().split('T')[0]
+    const pdfAmount = (value: number) => `${currency} ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    const ensureSpace = (needed: number) => {
+      if (y + needed > pageHeight - margin) {
+        doc.addPage()
+        y = margin
+      }
+    }
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(18)
+    doc.text('Expense Report', margin, y)
+    y += 22
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(10)
+    doc.setTextColor(100, 110, 105)
+    doc.text(`${PERIOD_LABEL[period]} | Generated ${generated} | Currency ${currency}`, margin, y)
+    doc.setTextColor(30, 40, 35)
+    y += 28
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(12)
+    doc.text('Summary', margin, y)
+    y += 17
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(10)
+    ;[
+      `Total spending: ${pdfAmount(totalFiltered)}`,
+      `This month: ${pdfAmount(thisMonthTotal)}`,
+      `Daily burn rate this month: ${pdfAmount(thisMonthTotal / Math.max(1, now.getDate()))}`,
+      `Average per transaction: ${pdfAmount(filteredExpenses.length ? totalFiltered / filteredExpenses.length : 0)}`,
+    ].forEach((line) => {
+      ensureSpace(16)
+      doc.text(line, margin, y)
+      y += 14
+    })
+    y += 10
+
+    ensureSpace(40)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(12)
+    doc.text('Category breakdown', margin, y)
+    y += 17
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(10)
+    doc.text('Category', margin, y)
+    doc.text('Amount', pageWidth - margin, y, { align: 'right' })
+    y += 14
+    pieData.slice(0, 12).forEach((item: any) => {
+      ensureSpace(14)
+      const label = item.name.length > 48 ? `${item.name.slice(0, 45)}...` : item.name
+      doc.text(label, margin, y)
+      doc.text(pdfAmount(item.value), pageWidth - margin, y, { align: 'right' })
+      y += 14
+    })
+    y += 10
+
+    ensureSpace(40)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(12)
+    doc.text('Monthly trend', margin, y)
+    y += 17
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(10)
+    monthly.forEach((item: any) => {
+      ensureSpace(14)
+      doc.text(item.month, margin, y)
+      doc.text(pdfAmount(item.expenses), pageWidth - margin, y, { align: 'right' })
+      y += 14
+    })
+
+    doc.addPage()
+    y = margin
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(12)
+    doc.text('Transactions', margin, y)
+    y += 20
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(9)
+    ;['Date', 'Description', 'Category', 'Amount'].forEach((heading, index) => {
+      if (index === 0) doc.text(heading, margin, y)
+      if (index === 1) doc.text(heading, margin + 90, y)
+      if (index === 2) doc.text(heading, margin + 270, y)
+      if (index === 3) doc.text(heading, pageWidth - margin, y, { align: 'right' })
+    })
+    y += 14
+
+    filteredExpenses.forEach((e: any) => {
+      ensureSpace(16)
+      const description = String(e.description || e.categories?.name || 'Expense')
+      const category = String(e.categories?.name || 'Uncategorized')
+      doc.text(String(e.expense_date || ''), margin, y)
+      doc.text(description.length > 30 ? `${description.slice(0, 27)}...` : description, margin + 90, y)
+      doc.text(category.length > 22 ? `${category.slice(0, 19)}...` : category, margin + 270, y)
+      doc.text(pdfAmount(baseAmount(e)), pageWidth - margin, y, { align: 'right' })
+      y += 13
+    })
+
+    doc.save(`expenses-report-${generated}.pdf`)
   }
 
   return (
@@ -176,6 +290,10 @@ export default function ReportsPage() {
           <button type="button" onClick={exportToCSV} disabled={filteredExpenses.length === 0} className={pillSecondary}>
             <Download className="h-4 w-4" aria-hidden="true" />
             Export CSV
+          </button>
+          <button type="button" onClick={() => void exportToPDF().catch((error: any) => toast.error(error?.message || 'PDF export failed'))} disabled={filteredExpenses.length === 0} className={pillSecondary}>
+            <FileText className="h-4 w-4" aria-hidden="true" />
+            Export PDF
           </button>
         </div>
       </div>

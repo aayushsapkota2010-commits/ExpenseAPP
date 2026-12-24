@@ -3,11 +3,14 @@ import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
 import { useAuth } from '../../app/providers'
-import { LoaderCircle, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Bell, LoaderCircle, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { formatCurrency } from '../../shared/utils/currency'
 import { toast } from 'sonner'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
+import { CURRENCIES } from '../../shared/constants/currencies'
+import { resolveExchangeRate } from '../../lib/exchange/rates'
+import { sendBillReminders } from '../../lib/notifications/billReminders'
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -20,18 +23,21 @@ const labelBase = 'font-label text-label-md text-light-on-surface'
 export default function RecurringPage() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const { householdId, isLoading: householdLoading } = useHousehold()
+  const { householdId, household, isLoading: householdLoading } = useHousehold()
   const [categories, setCategories] = useState<any[]>([])
   const [showForm, setShowForm] = useState(false)
+  const [today] = useState(() => new Date().toISOString().split('T')[0])
   const [newRule, setNewRule] = useState({
     name: '',
     amount: '',
-    currency_code: 'USD',
+    currency_code: '',
     category_id: '',
     frequency: 'monthly',
     start_date: '',
     end_date: '',
   })
+
+  const logCurrency = household?.currency_code || 'USD'
 
   const { data: rules = [], isLoading: rulesLoading } = useQuery({
     queryKey: ['recurring', householdId],
@@ -59,14 +65,19 @@ export default function RecurringPage() {
     mutationFn: async (rule: any) => {
       if (!householdId || !user) throw new Error('Not authenticated')
       const today = new Date().toISOString().split('T')[0]
+      const fromCurrency = rule.currency_code || household?.currency_code || 'USD'
+      const resolved = await resolveExchangeRate(fromCurrency, logCurrency)
+      if (resolved.source === 'fallback') {
+        toast.warning('Live rate unavailable; saved at 1:1 — check the amount before submitting again')
+      }
       const { error: insertErr } = await (supabase.from('expenses') as any).insert({
         household_id: householdId,
         user_id: user.id,
         category_id: rule.category_id,
         amount: Number(rule.amount),
-        currency_code: rule.currency_code || 'USD',
-        amount_base: Number(rule.amount),
-        exchange_rate: 1,
+        currency_code: fromCurrency,
+        amount_base: Number(rule.amount) * resolved.rate,
+        exchange_rate: resolved.rate,
         description: `${rule.name} (Recurring)`,
         expense_date: today,
       })
@@ -100,6 +111,22 @@ export default function RecurringPage() {
     onError: (err: any) => toast.error(err.message || 'Failed to delete rule'),
   })
 
+  const reminderMutation = useMutation({
+    mutationFn: async () => {
+      if (!householdId) throw new Error('No household')
+      return sendBillReminders(householdId)
+    },
+    onSuccess: ({ billsChecked, emailsSent, errors }) => {
+      if (emailsSent === 0) {
+        const detail = errors?.length ? ` (${errors.length} error${errors.length === 1 ? '' : 's'})` : ''
+        toast.info(`No bill reminders due in the next 7 days${detail}`)
+        return
+      }
+      toast.success(`Sent ${emailsSent} reminder${emailsSent === 1 ? '' : 's'} for ${billsChecked} upcoming bill${billsChecked === 1 ? '' : 's'}`)
+    },
+    onError: (err: any) => toast.error(err.message || 'Could not send bill reminders'),
+  })
+
   const isLoading = householdLoading || rulesLoading
 
   useEffect(() => {
@@ -112,6 +139,8 @@ export default function RecurringPage() {
     }
   }, [householdId])
 
+  const newRuleCurrency = newRule.currency_code || household?.currency_code || 'USD'
+
   const createMutation = useMutation({
     mutationFn: async (data: any) => {
       if (!householdId) throw new Error('No household')
@@ -120,7 +149,7 @@ export default function RecurringPage() {
         user_id: (user as any)?.id,
         name: data.name,
         amount: Number(data.amount),
-        currency_code: data.currency_code,
+        currency_code: data.currency_code || newRuleCurrency,
         category_id: data.category_id || null,
         frequency: data.frequency,
         start_date: data.start_date,
@@ -133,7 +162,7 @@ export default function RecurringPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['recurring'] })
       setShowForm(false)
-      setNewRule({ name: '', amount: '', currency_code: 'USD', category_id: '', frequency: 'monthly', start_date: '', end_date: '' })
+      setNewRule({ name: '', amount: '', currency_code: '', category_id: '', frequency: 'monthly', start_date: '', end_date: '' })
       toast.success('Recurring rule created')
     },
     onError: (error: any) => toast.error(error.message || 'Failed to create recurring rule'),
@@ -172,6 +201,15 @@ export default function RecurringPage() {
     )
   }
 
+  const upcomingRules = [...rules]
+    .filter((rule: any) => !!rule.next_run_date)
+    .sort((a: any, b: any) => String(a.next_run_date).localeCompare(String(b.next_run_date)))
+    .slice(0, 5)
+  const daysUntil = (date: string) => {
+    const diff = new Date(`${date}T00:00:00`).getTime() - new Date(`${today}T00:00:00`).getTime()
+    return Math.ceil(diff / 86_400_000)
+  }
+
   return (
     <div className="flex flex-col gap-gutter-lg">
       <div className="flex flex-col gap-gutter-md sm:flex-row sm:items-center sm:justify-between">
@@ -180,6 +218,19 @@ export default function RecurringPage() {
           <p className="mt-1 font-body text-body-md text-light-on-surface-variant">Automated bills and subscriptions</p>
         </div>
         <div className="flex flex-wrap items-center gap-gutter-sm">
+          <button
+            type="button"
+            onClick={() => reminderMutation.mutate()}
+            disabled={reminderMutation.isPending}
+            className={pillSecondary}
+          >
+            {reminderMutation.isPending ? (
+              <LoaderCircle className="h-[18px] w-[18px] animate-spin" aria-hidden="true" />
+            ) : (
+              <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
+            )}
+            Remind me
+          </button>
           <button type="button" onClick={() => setShowForm(!showForm)} className={showForm ? pillSecondary : pillPrimary}>
             <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
             {showForm ? 'Cancel' : 'Add rule'}
@@ -189,6 +240,31 @@ export default function RecurringPage() {
           </Link>
         </div>
       </div>
+
+      {upcomingRules.length > 0 && (
+        <section aria-label="Upcoming renewals" className="flex flex-col gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
+          <div className="flex items-center justify-between gap-gutter-sm">
+            <h2 className="font-headline text-headline-sm text-light-on-surface">Upcoming renewals</h2>
+            <span className="font-label text-label-md text-light-on-surface-variant">Next 7 days get an email reminder</span>
+          </div>
+          <div className="grid grid-cols-1 gap-gutter-sm sm:grid-cols-2 lg:grid-cols-3">
+            {upcomingRules.map((rule: any) => {
+              const days = daysUntil(rule.next_run_date)
+              return (
+                <div key={rule.id} className="flex items-center justify-between gap-gutter-sm rounded-xl bg-light-surface-container-low p-gutter-md">
+                  <div className="min-w-0">
+                    <p className="truncate font-label text-label-lg text-light-on-surface">{rule.name}</p>
+                    <p className="font-body text-body-sm text-light-on-surface-variant">{rule.next_run_date}</p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-light-secondary-container/60 px-2.5 py-0.5 font-code text-label-sm text-light-on-secondary-container">
+                    {days <= 0 ? 'Today' : `${days}d`}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       {showForm && (
         <form
@@ -226,15 +302,13 @@ export default function RecurringPage() {
             <label className="flex flex-col gap-gutter-xs">
               <span className={labelBase}>Currency</span>
               <select
-                value={newRule.currency_code}
+                value={newRuleCurrency}
                 onChange={(e) => setNewRule({ ...newRule, currency_code: e.target.value })}
                 className={inputBase}
               >
-                <option value="USD">USD</option>
-                <option value="EUR">EUR</option>
-                <option value="GBP">GBP</option>
-                <option value="CAD">CAD</option>
-                <option value="AUD">AUD</option>
+                {CURRENCIES.map((option) => (
+                  <option key={option.code} value={option.code}>{option.code}</option>
+                ))}
               </select>
             </label>
 
@@ -329,7 +403,7 @@ export default function RecurringPage() {
 
               <div className="flex items-baseline justify-between gap-gutter-sm">
                 <span className="font-headline text-title-md tabular-nums text-light-on-surface">
-                  {formatCurrency(rule.amount, rule.currency_code)}
+                  {formatCurrency(rule.amount)}
                 </span>
                 <span className="font-label text-label-md capitalize text-light-on-surface-variant">{rule.frequency}</span>
               </div>

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
-import { useAuth } from '../../app/providers'
 import { Bell, Bot, Check, CheckCircle2, Eraser, Lightbulb, Send, Sparkles, Target, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { useHousehold } from '../../shared/hooks/useHousehold'
-import { formatCurrency } from '../../shared/utils/currency'
+import { formatCurrency, getDisplayCurrency } from '../../shared/utils/currency'
+import { askAiCoach, requestAiScan, type AiScanResult } from '../../lib/ai/assistant'
 
 interface AIInsight {
   id: string
@@ -47,6 +47,7 @@ interface SavingsRecommendation {
 type ExpenseRow = {
   id: string
   amount: number
+  amount_base?: number | null
   currency_code?: string | null
   description?: string | null
   expense_date: string
@@ -84,6 +85,10 @@ function finiteNumber(value: unknown) {
   return Number.isFinite(number) && number > 0 ? number : 0
 }
 
+function expenseAmount(expense: ExpenseRow) {
+  return finiteNumber(expense.amount_base ?? expense.amount)
+}
+
 function percentChangeLabel(current: number, previous: number) {
   if (previous <= 0) {
     return current > 0
@@ -100,7 +105,6 @@ function percentChangeLabel(current: number, previous: number) {
 }
 
 export default function AIInsightsPage() {
-  const { user } = useAuth()
   const queryClient = useQueryClient()
   const { householdId, household, isLoading: householdLoading } = useHousehold()
   const [cutPercent, setCutPercent] = useState(15)
@@ -114,6 +118,7 @@ export default function AIInsightsPage() {
     },
   ])
   const [isCoachTyping, setIsCoachTyping] = useState(false)
+  const [aiSource, setAiSource] = useState<'local' | 'openai'>('local')
   const coachEndRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => { coachEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [coachMessages, isCoachTyping])
@@ -124,7 +129,7 @@ export default function AIInsightsPage() {
     queryFn: async () => {
       const { data } = await supabase
         .from('expenses')
-        .select('id, amount, currency_code, description, expense_date, category_id, categories(name)')
+        .select('id, amount, amount_base, currency_code, description, expense_date, category_id, categories(name)')
         .eq('household_id', householdId!)
         .order('expense_date', { ascending: false })
       return (data as ExpenseRow[]) || []
@@ -156,7 +161,7 @@ export default function AIInsightsPage() {
     },
   })
 
-  const { data: unwantedFlags = [], isLoading: unwantedLoading } = useQuery<UnwantedExpenseFlag[]>({
+  const { data: _unwantedFlags = [], isLoading: unwantedLoading } = useQuery<UnwantedExpenseFlag[]>({
     queryKey: ['unwanted-expense-flags', householdId],
     enabled: !!householdId,
     queryFn: async () => {
@@ -169,7 +174,7 @@ export default function AIInsightsPage() {
     },
   })
 
-  const { data: savingsRecs = [], isLoading: savingsLoading } = useQuery<SavingsRecommendation[]>({
+  const { data: _savingsRecs = [], isLoading: savingsLoading } = useQuery<SavingsRecommendation[]>({
     queryKey: ['savings-recommendations', householdId],
     enabled: !!householdId,
     queryFn: async () => {
@@ -193,13 +198,13 @@ export default function AIInsightsPage() {
 
   const thisMonthExpenses = useMemo(() => liveExpenses.filter((e) => (e.expense_date || '').startsWith(currentMonthKey)), [liveExpenses, currentMonthKey])
   const prevMonthExpenses = useMemo(() => liveExpenses.filter((e) => (e.expense_date || '').startsWith(prevMonthKey)), [liveExpenses, prevMonthKey])
-  const thisMonthTotal = thisMonthExpenses.reduce((s, e) => s + finiteNumber(e.amount), 0)
+  const thisMonthTotal = thisMonthExpenses.reduce((s, e) => s + expenseAmount(e), 0)
   const lastMonthDayCount = new Date(now.getFullYear(), now.getMonth(), 0).getDate()
   const comparisonDays = Math.min(dayOfMonth, lastMonthDayCount)
   const lastMonthCutoff = `${prevMonthKey}-${String(comparisonDays).padStart(2, '0')}`
   const prevMonthToDate = prevMonthExpenses
     .filter((e) => e.expense_date <= lastMonthCutoff)
-    .reduce((s, e) => s + finiteNumber(e.amount), 0)
+    .reduce((s, e) => s + expenseAmount(e), 0)
   const lastMonthPaceProjection = comparisonDays > 0 ? (prevMonthToDate / comparisonDays) * daysInMonth : 0
   const burnRate = thisMonthTotal / dayOfMonth
   const projected30Day = burnRate * daysInMonth
@@ -211,7 +216,7 @@ export default function AIInsightsPage() {
     liveExpenses.forEach((e) => {
       const name = e.categories?.name || 'Uncategorized'
       if (!map[name]) map[name] = { sum: 0, count: 0 }
-      map[name].sum += finiteNumber(e.amount)
+      map[name].sum += expenseAmount(e)
       map[name].count += 1
     })
     return map
@@ -222,7 +227,7 @@ export default function AIInsightsPage() {
     thisMonthExpenses.forEach((e) => {
       const name = e.categories?.name || 'Uncategorized'
       if (!map[name]) map[name] = { sum: 0, count: 0 }
-      map[name].sum += finiteNumber(e.amount)
+      map[name].sum += expenseAmount(e)
       map[name].count += 1
     })
     return map
@@ -235,14 +240,14 @@ export default function AIInsightsPage() {
   const simulatedMonthlySave = (topCatTotal * cutPercent) / 100
   const simulatedAnnualSave = simulatedMonthlySave * 12
 
-  const overallAvg = liveExpenses.length > 0 ? liveExpenses.reduce((s, e) => s + finiteNumber(e.amount), 0) / liveExpenses.length : 0
+  const overallAvg = liveExpenses.length > 0 ? liveExpenses.reduce((s, e) => s + expenseAmount(e), 0) / liveExpenses.length : 0
   const discretionaryKw = ['shopping', 'food', 'dining', 'coffee', 'entertainment', 'subscription', 'snack', 'gift', 'uber', 'taxi', 'travel', 'game']
   const anomalies = useMemo(() => {
     return liveExpenses.filter((e) => {
       const name = e.categories?.name || 'Uncategorized'
       const stat = catTotalsAll[name]
       const desc = `${e.description || ''} ${name}`.toLowerCase()
-      const amount = finiteNumber(e.amount)
+      const amount = expenseAmount(e)
       if (stat && stat.count >= 2) return amount > (stat.sum / stat.count) * 1.8 && amount > 10
       return amount > overallAvg * 1.6 || (discretionaryKw.some((k) => desc.includes(k)) && amount > overallAvg)
     }).slice(0, 8)
@@ -253,7 +258,7 @@ export default function AIInsightsPage() {
   const budgetRisks = useMemo(() => {
     const today = now.toISOString().split('T')[0]
     return budgets.map((b) => {
-      const spent = liveExpenses.filter((e) => e.category_id === b.category_id && e.expense_date >= b.period_start && e.expense_date <= b.period_end).reduce((s, e) => s + finiteNumber(e.amount), 0)
+      const spent = liveExpenses.filter((e) => e.category_id === b.category_id && e.expense_date >= b.period_start && e.expense_date <= b.period_end).reduce((s, e) => s + expenseAmount(e), 0)
       const limit = Number(b.amount) || 0
       const pct = limit > 0 ? (spent / limit) * 100 : 0
       const active = b.period_start <= today && b.period_end >= today
@@ -267,7 +272,7 @@ export default function AIInsightsPage() {
     const prevMap: Record<string, number> = {}
     prevMonthExpenses
       .filter((e) => e.expense_date <= lastMonthCutoff)
-      .forEach((e) => { const n = e.categories?.name || 'Uncategorized'; prevMap[n] = (prevMap[n] || 0) + finiteNumber(e.amount) })
+      .forEach((e) => { const n = e.categories?.name || 'Uncategorized'; prevMap[n] = (prevMap[n] || 0) + expenseAmount(e) })
     const rows = topCategories.map((c) => ({ name: c.name, current: c.sum, prev: prevMap[c.name] || 0, delta: c.sum - (prevMap[c.name] || 0) }))
       .filter((r) => r.prev > 0 && r.delta > 0)
       .sort((a, b) => b.delta - a.delta)
@@ -312,14 +317,14 @@ export default function AIInsightsPage() {
     const name = e.categories?.name || 'Uncategorized'
     const stat = catTotalsAll[name]
     const avg = stat && stat.count >= 2 ? stat.sum / stat.count : overallAvg
-    const ratio = avg > 0 ? finiteNumber(e.amount) / avg : 1
+    const ratio = avg > 0 ? expenseAmount(e) / avg : 1
     const suggested = ratio >= 1.5 ? 'reduce' : 'review'
     return {
       id: `live-flag-${e.id}`, household_id: householdId || '', expense_id: e.id,
-      reason: `"${e.description || name}" (${formatCurrency(finiteNumber(e.amount), e.currency_code || currency)}) is ${ratio.toFixed(1)}x your usual ${name.toLowerCase()} spend.`,
+      reason: `"${e.description || name}" (${formatCurrency(expenseAmount(e))}) is ${ratio.toFixed(1)}x your usual ${name.toLowerCase()} spend.`,
         confidence_score: Math.min(0.95, 0.6 + Math.min(0.35, Math.max(0, ratio - 1) * 0.1)),
         suggested_action: suggested,
-        alternative_amount: Number((finiteNumber(e.amount) * 0.7).toFixed(2)),
+        alternative_amount: Number((expenseAmount(e) * 0.7).toFixed(2)),
       is_resolved: false, created_at: e.expense_date,
     }
   })
@@ -332,8 +337,8 @@ export default function AIInsightsPage() {
     }] : []),
     ...(anomalies.length > 0 ? [{
       id: 'live-rec-anom', household_id: householdId || '', title: 'Review unusual purchases',
-      description: `You have ${anomalies.length} unusually high purchase${anomalies.length === 1 ? '' : 's'}. Cutting them by 30% could save about ${formatCurrency(anomalies.reduce((s, e) => s + finiteNumber(e.amount), 0) * 0.3, currency)}.`,
-      recommendation_type: 'behavioral', potential_savings: Number((anomalies.reduce((s, e) => s + finiteNumber(e.amount), 0) * 0.3).toFixed(2)), category_id: null, is_implemented: false, created_at: new Date().toISOString(),
+      description: `You have ${anomalies.length} unusually high purchase${anomalies.length === 1 ? '' : 's'}. Cutting them by 30% could save about ${formatCurrency(anomalies.reduce((s, e) => s + expenseAmount(e), 0) * 0.3, currency)}.`,
+      recommendation_type: 'behavioral', potential_savings: Number((anomalies.reduce((s, e) => s + expenseAmount(e), 0) * 0.3).toFixed(2)), category_id: null, is_implemented: false, created_at: new Date().toISOString(),
     }] : []),
     ...(topIncrease ? [{
       id: 'live-rec-trend', household_id: householdId || '', title: `Cap ${topIncrease.name} spending`,
@@ -342,7 +347,7 @@ export default function AIInsightsPage() {
     }] : []),
     ...(!topCat && liveExpenses.length === 0 ? [] : biggestThisMonth.length > 0 ? [{
       id: 'live-rec-big', household_id: householdId || '', title: 'Plan your biggest expenses',
-      description: `Your largest expense this month was "${biggestThisMonth[0].description || topCatName}" at ${formatCurrency(finiteNumber(biggestThisMonth[0].amount), biggestThisMonth[0].currency_code || currency)}. Planning big purchases in advance usually prevents overspend.`,
+      description: `Your largest expense this month was "${biggestThisMonth[0].description || topCatName}" at ${formatCurrency(finiteNumber(biggestThisMonth[0].amount))}. Planning big purchases in advance usually prevents overspend.`,
       recommendation_type: 'planning', potential_savings: Number((finiteNumber(biggestThisMonth[0].amount) * 0.1).toFixed(2)), category_id: null, is_implemented: false, created_at: new Date().toISOString(),
     }] : []),
   ].filter((r, i, arr) => arr.findIndex((x) => x.id === r.id) === i)
@@ -351,7 +356,7 @@ export default function AIInsightsPage() {
   const displayFlags = computedFlags
   const displayRecs = computedRecs
   const totalPotentialSavings = displayRecs.reduce((sum, r) => sum + Number(r.potential_savings || 0), 0)
-  const unresolvedFlags = displayFlags.length
+  const unresolvedFlags = displayFlags.filter((flag: any) => !flag.is_resolved).length
   const savedInsightCount = insights.length
 
   const markInsightRead = useMutation({
@@ -383,33 +388,72 @@ export default function AIInsightsPage() {
       if (!householdId) throw new Error('No household found')
       if (liveExpenses.length === 0) throw new Error('Add some expenses first to run AI analysis')
 
-      const newInsights = computedInsights.filter((i) => i.id.startsWith('live-')).map((i) => ({
-        household_id: householdId, title: i.title, description: i.description, insight_type: i.insight_type, severity: i.severity, amount_impact: i.amount_impact, is_read: false,
-      }))
-      const newFlags = computedFlags.slice(0, 6).map((f) => ({
+      let source: 'local' | 'openai' = 'local'
+      let newInsights: Array<Record<string, unknown>> = computedInsights
+        .filter((i) => i.id.startsWith('live-'))
+        .map((i) => ({
+          household_id: householdId, title: i.title, description: i.description, insight_type: i.insight_type, severity: i.severity, amount_impact: i.amount_impact, is_read: false,
+        }))
+      let newFlags: Array<Record<string, unknown>> = computedFlags.slice(0, 6).map((f) => ({
         household_id: householdId, expense_id: f.expense_id, reason: f.reason, confidence_score: f.confidence_score, suggested_action: f.suggested_action, alternative_amount: f.alternative_amount, is_resolved: false,
       }))
-      const newRecs = computedRecs.map((r) => ({
+      let newRecs: Array<Record<string, unknown>> = computedRecs.map((r) => ({
         household_id: householdId, title: r.title, description: r.description, recommendation_type: r.recommendation_type, potential_savings: r.potential_savings, is_implemented: false,
       }))
+
+      try {
+        const ai: AiScanResult = await requestAiScan(householdId)
+        source = 'openai'
+        newInsights = ai.insights.map((i) => ({
+          household_id: householdId, title: i.title, description: i.description, insight_type: i.insight_type, severity: i.severity, amount_impact: i.amount_impact, is_read: false,
+        }))
+        newFlags = ai.flags.map((f) => ({
+          household_id: householdId, expense_id: f.expense_id, reason: f.reason, confidence_score: f.confidence_score, suggested_action: f.suggested_action, alternative_amount: f.alternative_amount, is_resolved: false,
+        }))
+        newRecs = ai.recs.map((r) => ({
+          household_id: householdId, title: r.title, description: r.description, recommendation_type: r.recommendation_type, potential_savings: r.potential_savings, is_implemented: false,
+        }))
+      } catch (error: any) {
+        toast.info(`OpenAI unavailable (${error?.message || 'not configured'}). Used on-device analysis.`)
+      }
 
       if (newInsights.length > 0) { const { error } = await (supabase.from('ai_insights') as any).insert(newInsights); if (error) throw error }
       if (newFlags.length > 0) { const { error } = await (supabase.from('unwanted_expense_flags') as any).insert(newFlags); if (error) throw error }
       if (newRecs.length > 0) { const { error } = await (supabase.from('savings_recommendations') as any).insert(newRecs); if (error) throw error }
-      return { insightsCount: newInsights.length, flagsCount: newFlags.length, recsCount: newRecs.length }
+      setAiSource(source)
+      return { insightsCount: newInsights.length, flagsCount: newFlags.length, recsCount: newRecs.length, source }
     },
-    onSuccess: ({ insightsCount, flagsCount, recsCount }) => {
+    onSuccess: ({ insightsCount, flagsCount, recsCount, source }) => {
       queryClient.invalidateQueries({ queryKey: ['ai-insights'] })
       queryClient.invalidateQueries({ queryKey: ['unwanted-expense-flags'] })
       queryClient.invalidateQueries({ queryKey: ['savings-recommendations'] })
-      toast.success(`Scan complete: ${insightsCount} insights, ${flagsCount} flags, ${recsCount} tips`)
+      toast.success(`${source === 'openai' ? 'OpenAI' : 'On-device'} scan complete: ${insightsCount} insights, ${flagsCount} flags, ${recsCount} tips`)
     },
     onError: (err: any) => toast.error(err.message || 'AI scan failed'),
   })
 
-  const askCoach = (question: string) => {
+  const askCoach = async (question: string) => {
     const q = question.trim()
     if (!q || isCoachTyping) return
+
+    setCoachMessages((prev) => [...prev, { role: 'user', text: q }])
+    setCoachInput('')
+    setIsCoachTyping(true)
+
+    if (householdId) {
+      try {
+        const answer = await askAiCoach(householdId, q)
+        if (answer) {
+          setCoachMessages((prev) => [...prev, { role: 'ai', text: answer, meta: 'OpenAI' }])
+          setAiSource('openai')
+          setIsCoachTyping(false)
+          return
+        }
+      } catch {
+        setAiSource('local')
+      }
+    }
+
     const lower = q.toLowerCase()
     const top3 = topCategories.slice(0, 3)
     const budgetHot = [...overBudget, ...nearBudget][0]
@@ -424,14 +468,14 @@ export default function AIInsightsPage() {
     } else if (lower.includes('save') || lower.includes('cut') || lower.includes('reduce') || lower.includes('tip') || lower.includes('advice')) {
       const actions = [
         topCat ? `Cut ${topCat.name} by ${cutPercent}% → save ${formatCurrency(simulatedMonthlySave, currency)}/mo` : null,
-        anomalies[0] ? `Review "${anomalies[0].description || anomalies[0].categories?.name || 'large purchase'}" (${formatCurrency(Number(anomalies[0].amount), anomalies[0].currency_code || currency)})` : null,
+        anomalies[0] ? `Review "${anomalies[0].description || anomalies[0].categories?.name || 'large purchase'}" (${formatCurrency(Number(anomalies[0].amount))})` : null,
         topIncrease ? `Cap ${topIncrease.name} near last month (${formatCurrency(topIncrease.prev, currency)})` : null,
       ].filter(Boolean)
       reply = actions.length ? `Best ways to save now:\n${actions.map((a, i) => `${i + 1}. ${a}`).join('\n')}` : 'Add a few expenses and I will point out the best place to save.'
       meta = `Potential: ${formatCurrency(totalPotentialSavings, currency)}/mo`
     } else if (lower.includes('anomal') || lower.includes('spike') || lower.includes('unusual') || lower.includes('weird') || lower.includes('review')) {
       reply = anomalies.length > 0
-        ? `I found ${anomalies.length} unusual expense(s):\n${anomalies.slice(0, 3).map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(finiteNumber(e.amount), e.currency_code || currency)}`).join('\n')}\nTip: review these first for quick savings.`
+        ? `I found ${anomalies.length} unusual expense(s):\n${anomalies.slice(0, 3).map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(expenseAmount(e))}`).join('\n')}\nTip: review these first for quick savings.`
         : 'No unusual spending spikes detected based on your history. Your spending looks consistent.'
       meta = `${anomalies.length} flagged`
     } else if (lower.includes('compare') || lower.includes('last month') || lower.includes('trend') || lower.includes('vs')) {
@@ -446,7 +490,7 @@ export default function AIInsightsPage() {
       meta = budgetHot ? `${budgetHot.name} ${budgetHot.pct > 100 ? `${(budgetHot.pct - 100).toFixed(0)}% over` : `at ${budgetHot.pct.toFixed(0)}%`}` : 'No budgets'
     } else if (lower.includes('big') || lower.includes('largest') || lower.includes('expensive')) {
       reply = biggestThisMonth.length > 0
-        ? `Largest expenses this month:\n${biggestThisMonth.map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(finiteNumber(e.amount), e.currency_code || currency)}`).join('\n')}`
+        ? `Largest expenses this month:\n${biggestThisMonth.map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(expenseAmount(e))}`).join('\n')}`
         : 'No expenses recorded this month yet.'
       meta = 'Top 3 purchases'
     } else if (lower.includes('forecast') || lower.includes('project') || lower.includes('end of month')) {
@@ -460,13 +504,10 @@ export default function AIInsightsPage() {
       meta = 'Coach capabilities'
     }
 
-    setCoachMessages((prev) => [...prev, { role: 'user', text: q }])
-    setCoachInput('')
-    setIsCoachTyping(true)
     setTimeout(() => {
       setCoachMessages((prev) => [...prev, { role: 'ai', text: reply, meta }])
       setIsCoachTyping(false)
-    }, 350)
+    }, 250)
   }
 
   const clearCoach = () => {
@@ -515,9 +556,14 @@ export default function AIInsightsPage() {
     <div className="flex flex-col gap-gutter-lg">
       <div className="flex flex-wrap items-center justify-between gap-gutter-md">
         <div>
-          <h1 className="font-headline text-headline-lg text-light-on-surface">AI Financial Intelligence</h1>
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <h1 className="font-headline text-headline-lg text-light-on-surface">AI Financial Intelligence</h1>
+            <span className="rounded-full bg-light-secondary-container/60 px-2.5 py-0.5 font-label text-label-md text-light-on-secondary-container">
+              {aiSource === 'openai' ? 'OpenAI-powered' : 'On-device analysis'}
+            </span>
+          </div>
           <p className="mt-gutter-xs max-w-3xl font-body text-body-md text-light-on-surface-variant">
-            Real insights from your expenses for 
+            Spending patterns, unwanted expense flags, and savings recommendations in {getDisplayCurrency()}.
           </p>
         </div>
         <button type="button" onClick={() => runAiScanMutation.mutate()} disabled={runAiScanMutation.isPending} className="inline-flex items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60">

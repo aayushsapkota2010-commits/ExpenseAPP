@@ -17,6 +17,8 @@ const RecurringPage = lazy(() => import('../features/recurring/RecurringPage'))
 const HouseholdPage = lazy(() => import('../features/households/HouseholdPage'))
 const AIInsightsPage = lazy(() => import('../features/ai/AIInsightsPage'))
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage'))
+const PricingPage = lazy(() => import('../features/pricing/PricingPage'))
+const AdminPage = lazy(() => import('../features/admin/AdminPage'))
 
 function PageLoader() {
   return (
@@ -51,6 +53,8 @@ const router = createBrowserRouter([
       { path: 'household', element: withSuspense(HouseholdPage) },
       { path: 'ai-insights', element: withSuspense(AIInsightsPage) },
       { path: 'settings', element: withSuspense(SettingsPage) },
+      { path: 'pricing', element: withSuspense(PricingPage) },
+      { path: 'admin', element: withSuspense(AdminPage) },
     ],
   },
   { path: 'login', element: withSuspense(LoginPage) },

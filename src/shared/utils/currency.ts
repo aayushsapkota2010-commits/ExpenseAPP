@@ -1,11 +1,31 @@
-import { CURRENCIES, getCurrencySymbol } from '../../shared/constants/currencies'
+const supportedCurrencies = new Set(
+  typeof Intl.supportedValuesOf === 'function'
+    ? Intl.supportedValuesOf('currency')
+    : []
+)
+
+let displayCurrency: string | null = null
+
+function normalizeCurrencyCode(code?: string | null): string | null {
+  const value = String(code || '').trim().toUpperCase()
+  if (!/^[A-Z]{3}$/.test(value)) return null
+  if (supportedCurrencies.size > 0 && !supportedCurrencies.has(value)) return null
+  return value
+}
+
+export function setDisplayCurrency(code?: string | null) {
+  displayCurrency = normalizeCurrencyCode(code)
+}
+
+export function getDisplayCurrency(): string {
+  return displayCurrency || 'USD'
+}
 
 export const formatCurrency = (
   amount: number,
-  code: string = 'USD'
+  fallbackCode?: string
 ): string => {
-  const currency = CURRENCIES.find((c) => c.code === code)
-  const symbol = currency ? currency.symbol : code
+  const code = displayCurrency || normalizeCurrencyCode(fallbackCode) || 'USD'
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: code,

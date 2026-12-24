@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAuth } from '../../../app/providers'
+import { supabase } from '../../../lib/supabase/client'
 import { AlertCircle, ArrowRight, LoaderCircle, Lock, Mail, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -26,6 +27,8 @@ const inputBase =
 export default function RegisterPage() {
   const { signUp } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const referralCode = (searchParams.get('ref') || '').trim()
   const [loading, setLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -42,6 +45,19 @@ export default function RegisterPage() {
     setErrorMessage(null)
     try {
       await signUp(data.email, data.password)
+      // If a session exists now (email confirm disabled), record the referral.
+      if (referralCode) {
+        try {
+          const { data: sessionData } = await supabase.auth.getSession()
+          if (sessionData.session) {
+            await (supabase as any).rpc('apply_referral_code', { code: referralCode })
+          } else {
+            localStorage.setItem('pending-referral-code', referralCode)
+          }
+        } catch {
+          localStorage.setItem('pending-referral-code', referralCode)
+        }
+      }
       toast.success('Account created. Check your email to confirm your account before signing in.')
       navigate('/login')
     } catch (error: any) {
@@ -87,6 +103,11 @@ export default function RegisterPage() {
             <div className="flex flex-col gap-gutter-xs text-center">
               <h2 className="font-headline text-headline-md text-light-on-surface">Create account</h2>
               <p className="font-body text-body-md text-light-on-surface-variant">Start tracking in a minute</p>
+              {referralCode && (
+                <p className="rounded-lg bg-light-primary-container/20 px-3 py-2 font-body text-body-sm text-light-on-primary-container">
+                  Referral applied — you’ll be linked to your inviter after sign-in.
+                </p>
+              )}
             </div>
 
             {errorMessage && (

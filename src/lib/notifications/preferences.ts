@@ -4,6 +4,7 @@ export interface NotificationPrefs {
   budgetAlerts: boolean
   aiAnomalies: boolean
   weeklySummary: boolean
+  billRenewals: boolean
 }
 
 const PREFS_KEY = 'expense_app_notification_prefs'
@@ -12,6 +13,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   budgetAlerts: true,
   aiAnomalies: true,
   weeklySummary: false,
+  billRenewals: true,
 }
 
 export function readLocalNotificationPrefs(): NotificationPrefs {
@@ -24,6 +26,7 @@ export function readLocalNotificationPrefs(): NotificationPrefs {
       budgetAlerts: parsed.budgetAlerts !== false,
       aiAnomalies: parsed.aiAnomalies === true,
       weeklySummary: parsed.weeklySummary === true,
+      billRenewals: parsed.billRenewals !== false,
     }
   } catch {
     return { ...DEFAULT_NOTIFICATION_PREFS }
@@ -40,7 +43,7 @@ export async function loadNotificationPrefs(userId?: string | null): Promise<Not
   if (!userId) return local
 
   const { data, error } = await (supabase.from('notification_preferences') as any)
-    .select('budget_email_alerts, ai_anomaly_email_alerts, weekly_summary_email_alerts')
+    .select('budget_email_alerts, ai_anomaly_email_alerts, weekly_summary_email_alerts, bill_renewal_email_alerts')
     .eq('user_id', userId)
     .maybeSingle()
   if (error) return local
@@ -52,6 +55,7 @@ export async function loadNotificationPrefs(userId?: string | null): Promise<Not
         budget_email_alerts: local.budgetAlerts,
         ai_anomaly_email_alerts: local.aiAnomalies,
         weekly_summary_email_alerts: local.weeklySummary,
+        bill_renewal_email_alerts: local.billRenewals,
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'user_id' }
@@ -63,6 +67,7 @@ export async function loadNotificationPrefs(userId?: string | null): Promise<Not
     budgetAlerts: data.budget_email_alerts !== false,
     aiAnomalies: data.ai_anomaly_email_alerts === true,
     weeklySummary: data.weekly_summary_email_alerts === true,
+    billRenewals: data.bill_renewal_email_alerts !== false,
   }
   writeLocalNotificationPrefs(next)
   return next
@@ -77,6 +82,7 @@ export async function saveNotificationPrefs(userId: string | null | undefined, p
       budget_email_alerts: prefs.budgetAlerts,
       ai_anomaly_email_alerts: prefs.aiAnomalies,
       weekly_summary_email_alerts: prefs.weeklySummary,
+      bill_renewal_email_alerts: prefs.billRenewals,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'user_id' }

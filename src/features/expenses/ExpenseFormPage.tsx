@@ -20,6 +20,10 @@ import { syncBankTransactionToExpense } from '../../lib/banking/sync'
 import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
 import type { BankAccount } from '../../lib/banking/types'
 import { getBankLogo } from '../../shared/utils/brandLogos'
+import { CURRENCIES } from '../../shared/constants/currencies'
+import { useExchangeRate } from '../../shared/hooks/useExchangeRate'
+import { resolveExchangeRate } from '../../lib/exchange/rates'
+import { extractReceipt } from '../../lib/ai/assistant'
 
 function BankLogo({ name }: { name: string }) {
   const logo = getBankLogo(name)
@@ -55,7 +59,7 @@ interface ExpenseFormData {
 
 export default function ExpenseFormPage() {
   const { user, loading: authLoading } = useAuth()
-  const { myHouseholdId: householdId, isLoading: householdLoading } = useHousehold()
+  const { myHouseholdId: householdId, household, isLoading: householdLoading } = useHousehold()
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
   const queryClient = useQueryClient()
@@ -66,6 +70,7 @@ export default function ExpenseFormPage() {
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([])
   const [noCategories, setNoCategories] = useState(false)
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
+  const [isScanning, setIsScanning] = useState(false)
 
   const {
     register,
@@ -80,17 +85,24 @@ export default function ExpenseFormPage() {
       bank_account_id: '',
       category_id: '',
       amount: '',
-      currency_code: 'USD',
+      currency_code: household?.currency_code || 'USD',
       description: '',
       expense_date: new Date().toISOString().split('T')[0],
     },
   })
 
   const currency = watch('currency_code')
+  const rateQuery = useExchangeRate(currency, household?.currency_code)
   const descriptionValue = watch('description') || ''
   const selectedCategoryId = watch('category_id')
   const selectedBankId = watch('bank_account_id')
   const aiSuggestion = descriptionValue.trim().length >= 3 ? suggestCategory(descriptionValue, categories) : null
+
+  useEffect(() => {
+    if (!id && household?.currency_code) {
+      setValue('currency_code', household.currency_code)
+    }
+  }, [household?.currency_code, id, setValue])
 
   useEffect(() => {
     const loadData = async () => {
@@ -136,7 +148,7 @@ export default function ExpenseFormPage() {
               bank_account_id: bankAccountId || accounts[0]?.id || '',
               category_id: existing.category_id || '',
               amount: String(existing.amount),
-              currency_code: existing.currency_code || 'USD',
+              currency_code: existing.currency_code || household?.currency_code || 'USD',
               description: existing.description || '',
               expense_date: existing.expense_date,
             })
@@ -154,7 +166,29 @@ export default function ExpenseFormPage() {
       }
     }
     void loadData()
-  }, [authLoading, householdId, householdLoading, id, reset, userId])
+  }, [authLoading, householdId, household?.currency_code, householdLoading, id, reset, userId])
+
+  const scanReceipt = async (file: File) => {
+    if (!/^image\//i.test(file.type)) {
+      toast.error('OCR works with receipt images (JPG, PNG, WEBP). PDFs can still be uploaded.')
+      return
+    }
+    setIsScanning(true)
+    try {
+      const result = await extractReceipt(file)
+      if (result.amount != null) setValue('amount', String(result.amount))
+      if (result.merchant) setValue('description', result.merchant)
+      if (result.date) setValue('expense_date', result.date)
+      if (result.currency && CURRENCIES.some((option) => option.code === result.currency)) {
+        setValue('currency_code', result.currency)
+      }
+      toast.success('Receipt scanned — review the details before saving')
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not scan this receipt')
+    } finally {
+      setIsScanning(false)
+    }
+  }
 
   const onSubmit = async (data: ExpenseFormData) => {
     if (!householdId || !user) return
@@ -166,14 +200,22 @@ export default function ExpenseFormPage() {
     setLoading(true)
     try {
       const amount = Number(data.amount)
-      const rate = currency === 'USD' ? 1 : 0.85
+      const baseCurrency = household?.currency_code || 'USD'
+      const fromCurrency = data.currency_code || currency || baseCurrency
+      const resolved = await resolveExchangeRate(fromCurrency, baseCurrency, rateQuery.data)
+      const rate = resolved.rate
+      if (resolved.source === 'fallback') {
+        toast.warning('Live rate unavailable; saved at 1:1 — check the amount before submitting again')
+      }
 
       let receipt_url: string | undefined
       if (receiptFile) {
         const ext = receiptFile.name.split('.').pop() || 'jpg'
         const path = `${householdId}/${Date.now()}.${ext}`
-        const { error: uploadErr } = await supabase.storage.from('receipts').upload(path, receiptFile)
-        if (!uploadErr) {
+        const { error: uploadErr } = await supabase.storage.from('receipts').upload(path, receiptFile, { upsert: false })
+        if (uploadErr) {
+          toast.error(`Receipt upload failed: ${uploadErr.message}`)
+        } else {
           const { data: urlData } = supabase.storage.from('receipts').getPublicUrl(path)
           receipt_url = urlData.publicUrl
         }
@@ -200,7 +242,7 @@ export default function ExpenseFormPage() {
         const { error } = await (supabase.from('expenses') as any).update({
           category_id: data.category_id,
           amount,
-          currency_code: currency,
+          currency_code: fromCurrency,
           amount_base: amount * rate,
           exchange_rate: rate,
           description,
@@ -222,9 +264,9 @@ export default function ExpenseFormPage() {
         if (syncRes.status !== 'imported' || !syncRes.expenseId) {
           throw new Error(syncRes.error || 'Expense was recorded in bank but not synced to expenses')
         }
-        if (receipt_url || currency !== 'USD') {
+        if (receipt_url || fromCurrency !== baseCurrency) {
           await (supabase.from('expenses') as any).update({
-            currency_code: currency,
+            currency_code: fromCurrency,
             amount_base: amount * rate,
             exchange_rate: rate,
             ...(receipt_url ? { receipt_url } : {}),
@@ -363,16 +405,16 @@ export default function ExpenseFormPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2">
                     <Label>Currency</Label>
-                    <Select onValueChange={(val: string) => setValue('currency_code', val)}>
+                    <Select value={currency} onValueChange={(val: string) => setValue('currency_code', val)}>
                       <SelectTrigger>
                         <SelectValue placeholder={currency} />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="USD">USD - US Dollar</SelectItem>
-                        <SelectItem value="EUR">EUR - Euro</SelectItem>
-                        <SelectItem value="GBP">GBP - British Pound</SelectItem>
-                        <SelectItem value="CAD">CAD - Canadian Dollar</SelectItem>
-                        <SelectItem value="AUD">AUD - Australian Dollar</SelectItem>
+                        {CURRENCIES.map((option) => (
+                          <SelectItem key={option.code} value={option.code}>
+                            {option.code} - {option.name}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -399,6 +441,19 @@ export default function ExpenseFormPage() {
                     accept="image/*,.pdf"
                     onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
                   />
+                  {receiptFile && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isScanning}
+                      onClick={() => scanReceipt(receiptFile)}
+                    >
+                      {isScanning ? 'Scanning receipt...' : 'Scan receipt with AI'}
+                    </Button>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Uploads to Supabase Storage. AI scan fills amount, merchant, date, and currency from receipt images.
+                  </p>
                 </div>
 
                 <CardFooter className="gap-2">

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { NavLink, Outlet, Navigate } from 'react-router-dom'
 import { useAuth } from '../../app/providers'
+import { useQuery } from '@tanstack/react-query'
+import { supabase } from '../../lib/supabase/client'
 import {
   LogOut,
   LayoutDashboard,
@@ -16,6 +18,8 @@ import {
   X,
   Wallet,
   Landmark,
+  BadgeDollarSign,
+  Shield,
 } from 'lucide-react'
 import { cn } from '../../shared/components/ui/button'
 import { CommandPalette } from '../../shared/components/CommandPalette'
@@ -30,6 +34,7 @@ const navItems = [
   { href: '/recurring', icon: RefreshCw, label: 'Recurring' },
   { href: '/ai-insights', icon: Sparkles, label: 'AI Insights' },
   { href: '/household', icon: Users, label: 'Household' },
+  { href: '/pricing', icon: BadgeDollarSign, label: 'Pricing' },
   { href: '/settings', icon: Settings, label: 'Settings' },
 ]
 
@@ -45,6 +50,18 @@ export default function Layout() {
   const { user, signOut, isConfigured } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true)
+
+  const { data: profile } = useQuery({
+    queryKey: ['my-profile-nav', user?.id],
+    enabled: !!user?.id,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data } = await (supabase.from('profiles') as any).select('is_admin').eq('id', user!.id).maybeSingle()
+      return (data as { is_admin?: boolean } | null) ?? null
+    },
+  })
+
+  const visibleNavItems = profile?.is_admin ? [...navItems, { href: '/admin', icon: Shield, label: 'Admin' }] : navItems
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true)
@@ -112,7 +129,7 @@ export default function Layout() {
             <span className="hidden h-5 w-px shrink-0 bg-light-outline-variant/50 lg:block" aria-hidden="true" />
 
             <nav aria-label="Primary navigation" className="hidden items-center gap-0.5 lg:flex">
-              {navItems.map((item) => (
+              {visibleNavItems.map((item) => (
                 <NavLink key={item.href} to={item.href} end={item.href === '/'} className={navLinkClass}>
                   <item.icon className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                   {item.label}
@@ -135,7 +152,7 @@ export default function Layout() {
         {mobileOpen && (
           <div className="border-t border-light-outline-variant/40 bg-light-surface-container-lowest lg:hidden">
             <nav className="grid gap-1 px-4 py-gutter-md sm:px-6 lg:px-8">
-              {navItems.map((item) => (
+              {visibleNavItems.map((item) => (
                 <NavLink
                   key={item.href}
                   to={item.href}

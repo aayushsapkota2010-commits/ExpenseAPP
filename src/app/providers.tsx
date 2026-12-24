@@ -160,6 +160,23 @@ function GlobalErrorHandler() {
   return null
 }
 
+function ReferralCapture() {
+  const { user } = useAuth()
+  useEffect(() => {
+    if (!user) return
+    const code = localStorage.getItem('pending-referral-code')
+    if (!code) return
+    void (async () => {
+      try {
+        await (supabase as any).rpc('apply_referral_code', { code })
+      } finally {
+        localStorage.removeItem('pending-referral-code')
+      }
+    })()
+  }, [user])
+  return null
+}
+
 function RealtimeSync() {
   const qc = useQueryClient()
   useEffect(() => {
@@ -176,6 +193,8 @@ function RealtimeSync() {
       void qc.invalidateQueries({ queryKey: ['categories'] })
       void qc.invalidateQueries({ queryKey: ['reports'] })
       void qc.invalidateQueries({ queryKey: ['recurring'] })
+      void qc.invalidateQueries({ queryKey: ['my-plan'] })
+      void qc.invalidateQueries({ queryKey: ['my-usage'] })
     }
 
     const channel = supabase
@@ -208,6 +227,7 @@ export const Providers = ({ children }: { children: ReactNode }) => {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <GlobalErrorHandler />
+        <ReferralCapture />
         <RealtimeSync />
         {children}
       </AuthProvider>
