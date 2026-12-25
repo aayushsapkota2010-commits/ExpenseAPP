@@ -1,17 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  ChevronLeft,
-  ChevronRight,
-  FileUp,
-  Landmark,
-  Pencil,
-  Plus,
-  RefreshCw,
-  ShieldCheck,
-  Trash2,
-  XCircle,
-} from 'lucide-react'
+import { XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Input } from '../../shared/components/ui/input'
 import { Label } from '../../shared/components/ui/label'
@@ -31,9 +20,10 @@ import { parseUpiSmsDump } from '../../lib/upi/parseUpiSms'
 import { importUpiTransactions } from '../../lib/upi/importUpiTransactions'
 import type { UpiSourceApp } from '../../lib/upi/types'
 import { getBankLogo, getUpiLogo } from '../../shared/utils/brandLogos'
-import BankAccountLabel from '../../shared/components/BankAccountLabel'
+import { formatMaskedAccountNumber } from '../../shared/utils/bankAccounts'
+import './bank-accounts-theme.css'
 
-const TRANSACTION_PAGE_SIZES = [5, 8]
+const TRANSACTION_PAGE_SIZES = [5, 10, 25]
 const DEFAULT_CATS = ['Income', 'Food & Dining', 'Bills & Utilities', 'Shopping', 'Transportation', 'Entertainment', 'Other']
 const UPI_APPS: Array<{ id: UpiSourceApp; label: string; short: string; bg: string; fg: string }> = [
   { id: 'google_pay', label: 'Google Pay', short: 'G', bg: '#E8F0FE', fg: '#1A73E8' },
@@ -87,7 +77,7 @@ function LogoMark({ name, upiId, size = 28 }: { name?: string; upiId?: string; s
         alt={logo.alt}
         loading="lazy"
         className="shrink-0 rounded-md bg-white object-contain ring-1 ring-light-outline-variant/30"
-        style={{ width: size, height: size, padding: Math.max(2, Math.round(size * 0.12)) }}
+        style={{ width: size, height: size, padding: Math.max(2, Math.round(size * 0.08)) }}
       />
     )
   }
@@ -96,24 +86,34 @@ function LogoMark({ name, upiId, size = 28 }: { name?: string; upiId?: string; s
 }
 
 const pillPrimary =
-  'inline-flex cursor-pointer items-center justify-center gap-gutter-xs rounded-full bg-light-primary px-gutter-lg py-2 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
+  'inline-flex cursor-pointer items-center justify-center gap-2 px-3.5 py-2 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change disabled:cursor-not-allowed disabled:opacity-60'
 const pillSecondary =
-  'inline-flex cursor-pointer items-center justify-center gap-gutter-xs rounded-full border border-light-outline-variant/40 bg-light-surface-container-low px-gutter-md py-2 font-label text-label-lg text-light-on-surface transition-colors duration-150 hover:bg-light-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-60'
+  'inline-flex cursor-pointer items-center justify-center gap-2 px-3.5 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change disabled:cursor-not-allowed disabled:opacity-60'
+const pillTertiary =
+  'inline-flex cursor-pointer items-center justify-center gap-2 px-3 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change disabled:cursor-not-allowed disabled:opacity-60'
 const accountAction =
-  'cursor-pointer rounded-full border border-light-outline-variant/40 bg-light-surface-container-low px-2.5 py-1 font-label text-label-md text-light-on-surface transition-colors duration-150 hover:bg-light-surface-container-high disabled:cursor-not-allowed disabled:opacity-60'
+  'inline-flex cursor-pointer items-center gap-1 px-2.5 py-1 rounded bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-60'
 const accountActionGhost =
-  'cursor-pointer rounded-full border border-light-outline-variant/40 bg-light-surface-container-lowest px-2.5 py-1 font-label text-label-md text-light-on-surface-variant transition-colors duration-150 hover:bg-light-surface-container-low disabled:cursor-not-allowed disabled:opacity-60'
+  'cursor-pointer px-2.5 py-1 rounded bg-light-surface-container-low text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-60'
 const selectClass =
-  'h-10 w-full rounded-xl border border-light-outline-variant/50 bg-light-surface-container-lowest px-3 font-body text-body-md text-light-on-surface transition-colors duration-150 focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary'
+  'h-10 w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 font-body text-body-md text-light-on-surface transition-colors duration-state-change ease-state-change focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-light-primary'
 const filterClass =
-  'rounded-full border border-light-outline-variant/50 bg-light-surface-container-low py-1.5 pl-3.5 pr-8 font-body text-body-sm text-light-on-surface transition-colors duration-150 focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary'
+  'rounded border border-light-outline-variant bg-light-surface-container-lowest py-1.5 pl-2.5 pr-7 font-label text-label-md text-light-on-surface transition-colors duration-state-change ease-state-change focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-light-primary'
 const inputClass =
-  'rounded-xl border-light-outline-variant/50 bg-light-surface-container-lowest font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 focus-visible:border-light-primary focus-visible:ring-light-primary'
+  'rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 focus-visible:border-light-primary focus-visible:ring-light-primary'
+
+function Symbol({ name, className }: { name: string; className?: string }) {
+  return (
+    <span className={cn('material-symbols-outlined text-[18px]', className)} aria-hidden="true">
+      {name}
+    </span>
+  )
+}
 
 const STATUS_STYLE: Record<string, { badge: string; dot: string; label: string }> = {
   imported: {
-    badge: 'border border-light-outline-variant/40 bg-light-surface-container-low text-light-on-surface',
-    dot: 'bg-light-primary',
+    badge: 'bg-light-secondary-container text-light-on-secondary-container',
+    dot: 'bg-light-secondary',
     label: 'Imported',
   },
   pending_review: {
@@ -235,7 +235,6 @@ export default function BankAccountsPage() {
       const amount = Number(txnForm.amount)
       if (!amount || amount <= 0) throw new Error('Amount must be greater than 0')
       const txn = await demoBankProvider.updateTransaction(userId, editingTxn.id, { description: txnForm.description.trim(), merchantName: txnForm.merchantName.trim() || undefined, amount, txnType: txnForm.txnType, categoryName: txnForm.categoryName, txnDate: txnForm.txnDate })
-      // re-sync (idempotent upsert/update)
       await syncBankTransactionToExpense(userId, txn)
       await checkBudgetAlerts(householdId)
       return txn
@@ -347,117 +346,109 @@ export default function BankAccountsPage() {
   const statusBadge = (status: string) => {
     const style = STATUS_STYLE[status] || STATUS_STYLE.pending_review
     return (
-      <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-label text-label-md', style.badge)}>
-        <span className={cn('h-1.5 w-1.5 rounded-full', style.dot)} aria-hidden="true" />
+      <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-label text-label-sm', style.badge)}>
+        <span className={cn('w-1.5 h-1.5 rounded-full', style.dot)} aria-hidden="true" />
         {style.label}
       </span>
     )
   }
 
   return (
-    <main className="flex flex-col gap-gutter-lg">
-      {/* Page Header */}
-      <section aria-label="Page header" className="flex flex-col justify-between gap-gutter-md lg:flex-row lg:items-center">
+    <div className="bank-accounts-design flex flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-gutter-sm">
-            <h1 className="font-headline text-headline-md text-light-on-surface">Bank Accounts</h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant/50 bg-light-surface-container-lowest px-2.5 py-0.5 font-label text-label-md text-light-on-surface-variant">
-              <ShieldCheck className="h-3.5 w-3.5 text-light-primary" aria-hidden="true" />
-              Safe Mode
+          <div className="flex items-center gap-3">
+            <h1 className="font-headline text-headline-lg text-light-on-surface text-balance">Bank Accounts</h1>
+            <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container">
+              <Symbol name="verified_user" className="text-[14px]" />
+              <span className="font-label text-label-sm">Safe Mode</span>
             </span>
           </div>
-          <p className="text-pretty font-body text-body-sm text-light-on-surface-variant">
-            Track money safely: demo bank simulation + consent-based UPI history import. No bank logins, UPI PINs, or OTPs.
+          <p className="font-body text-body-md text-light-on-surface-variant text-pretty max-w-prose">
+            Demo bank simulation and consent-based UPI history import. No bank logins, UPI PINs, or OTPs.
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-gutter-sm lg:flex-nowrap">
-          <button type="button" onClick={() => syncPending.mutate()} disabled={syncPending.isPending || !accounts.length} className={cn(pillSecondary, 'whitespace-nowrap')}>
-            <RefreshCw className={cn('h-4 w-4', syncPending.isPending && 'animate-spin')} aria-hidden="true" />
-            Sync Pending
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" id="sync-pending-btn" onClick={() => syncPending.mutate()} disabled={syncPending.isPending || !accounts.length} className={cn(pillTertiary, 'whitespace-nowrap')}>
+            <Symbol name="sync" className={cn(syncPending.isPending && 'animate-spin')} />
+            <span className="font-label text-label-lg">Sync Pending</span>
           </button>
-          <button type="button" onClick={openUpiImport} className={cn(pillSecondary, 'whitespace-nowrap')}>
-            <FileUp className="h-4 w-4" aria-hidden="true" />
-            Import UPI History
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" onClick={openUpiImport} className={cn(pillSecondary, 'whitespace-nowrap')}>
+            <Symbol name="upload_file" />
+            <span className="font-label text-label-lg">Import UPI</span>
           </button>
-          <button type="button" onClick={() => setShowAdd(true)} className={cn(pillPrimary, 'whitespace-nowrap')}>
-            <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
-            Add Demo Bank Account
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" onClick={() => setShowAdd(true)} className={cn(pillPrimary, 'whitespace-nowrap')}>
+            <Symbol name="add" />
+            <span className="font-label text-label-lg">Add Demo Account</span>
           </button>
         </div>
-      </section>
+      </header>
 
-      {/* Streamlined Safe Mode Notice */}
-      <section aria-label="UPI safe import" className="flex flex-col justify-between gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest px-gutter-lg py-3.5 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 items-center gap-gutter-sm">
-          <ShieldCheck className="h-[18px] w-[18px] shrink-0 text-light-primary" aria-hidden="true" />
-          <p className="text-pretty font-body text-body-sm text-light-on-surface-variant">
-            <strong className="font-label text-label-lg text-light-on-surface">Real UPI import (safe mode):</strong>{' '}
-            Paste your UPI SMS or statement lines. Data stays in your Supabase account with RLS; no UPI PIN is ever asked for.
+      <section aria-label="UPI import notice" className="bg-light-surface-container-low rounded-lg px-4 py-2.5 border border-light-outline-variant flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Symbol name="shield_lock" className="text-[18px] text-light-secondary shrink-0" />
+          <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+            <strong className="font-title text-title-md text-light-on-surface">Real UPI import (safe mode):</strong> Paste UPI SMS or statement lines. Data stays in your Supabase account with RLS.
           </p>
         </div>
         <button
           type="button"
           onClick={openUpiImport}
-          className="inline-flex cursor-pointer shrink-0 items-center gap-1.5 whitespace-nowrap font-label text-label-lg text-light-primary transition-colors duration-150 hover:text-light-primary-container"
+          className="inline-flex items-center gap-1.5 font-label text-label-lg text-light-secondary hover:underline shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded"
         >
-          <FileUp className="h-4 w-4" aria-hidden="true" />
-          Import UPI
+          <span>Import UPI</span>
+          <Symbol name="arrow_forward" className="text-[16px]" />
         </button>
       </section>
 
-      {/* 4-Column Account Telemetry Strip */}
-      <section aria-label="Bank account summary" className="grid grid-cols-1 items-stretch gap-gutter-lg sm:grid-cols-2 lg:grid-cols-4">
-        <article className="flex h-full flex-col justify-between gap-gutter-sm rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
-          <h2 className="font-label text-label-md text-light-on-surface-variant">Total bank balance</h2>
-          <div>
-            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">{formatCurrency(summary.currentBalance)}</p>
-            <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">Across demo &amp; imported accounts</p>
-          </div>
-        </article>
+      <section aria-label="Monthly cashflow summary" className="bg-light-surface-container-lowest rounded-lg border border-light-outline-variant grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-light-outline-variant">
+        <div className="px-5 py-3.5 flex flex-col gap-1">
+          <span className="font-label text-label-md text-light-on-surface-variant">Total bank balance</span>
+          <span className="font-headline text-headline-lg text-light-on-surface tabular-nums">{formatCurrency(summary.currentBalance)}</span>
+          <span className="font-body text-body-sm text-light-on-surface-variant">Across demo &amp; imported accounts</span>
+        </div>
 
-        <article className="flex h-full flex-col justify-between gap-gutter-sm rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
-          <h2 className="font-label text-label-md text-light-on-surface-variant">Monthly credits</h2>
-          <div>
-            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">{formatCurrency(summary.totalMonthlyIncome)}</p>
-            <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">This month (actual)</p>
-          </div>
-        </article>
+        <div className="px-5 py-3.5 flex flex-col gap-1">
+          <span className="font-label text-label-md text-light-on-surface-variant">Monthly credits</span>
+          <span className="font-headline text-headline-lg text-light-secondary tabular-nums">{formatCurrency(summary.totalMonthlyIncome)}</span>
+          <span className="font-body text-body-sm text-light-on-surface-variant">This month (actual)</span>
+        </div>
 
-        <article className="flex h-full flex-col justify-between gap-gutter-sm rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
-          <h2 className="font-label text-label-md text-light-on-surface-variant">Monthly debits</h2>
-          <div>
-            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">{formatCurrency(summary.totalMonthlyExpenses)}</p>
-            <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">This month (actual)</p>
-          </div>
-        </article>
+        <div className="px-5 py-3.5 flex flex-col gap-1">
+          <span className="font-label text-label-md text-light-on-surface-variant">Monthly debits</span>
+          <span className="font-headline text-headline-lg text-light-on-surface tabular-nums">{formatCurrency(summary.totalMonthlyExpenses)}</span>
+          <span className="font-body text-body-sm text-light-on-surface-variant">This month (actual)</span>
+        </div>
 
-        <article className="flex h-full flex-col justify-between gap-gutter-sm rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
-          <h2 className="font-label text-label-md text-light-on-surface-variant">Net savings</h2>
-          <div>
-            <p className={cn('font-headline text-headline-lg tabular-nums', summary.netMonthlySavings < 0 ? 'text-light-error' : 'text-light-on-surface')}>
-              {formatCurrency(summary.netMonthlySavings)}
-            </p>
-            <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
-              {summary.netMonthlySavings >= 0 ? 'Income minus expenses' : 'Overspending this month'}
-            </p>
+        <div className="px-5 py-3.5 flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-label text-label-md text-light-on-surface-variant">Net savings</span>
+            {summary.netMonthlySavings < 0 && (
+              <span data-component-id="badge-error" data-component-type="badge" data-component-variant="error" role="status" className="inline-flex items-center px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container">
+                <span className="font-label text-label-sm">Overspending</span>
+              </span>
+            )}
           </div>
-        </article>
+          <span className={cn('font-headline text-headline-lg tabular-nums', summary.netMonthlySavings < 0 ? 'text-light-error' : 'text-light-on-surface')}>
+            {formatCurrency(summary.netMonthlySavings)}
+          </span>
+          <span className="font-body text-body-sm text-light-on-surface-variant">This month net position</span>
+        </div>
       </section>
 
-      {/* Connected Accounts & Demo Transactions Split */}
-      <section aria-label="Connected accounts and recent transactions" className="grid grid-cols-1 items-start gap-gutter-lg lg:grid-cols-12">
-        {/* Left: Connected Demo Accounts */}
-        <div className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg lg:col-span-4">
-          <div>
-            <h2 className="font-headline text-headline-sm text-light-on-surface">Connected Demo Accounts</h2>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <section aria-label="Connected Demo Accounts" className="lg:col-span-4 flex flex-col gap-3">
+          <div className="flex flex-col gap-0.5">
+            <h2 className="font-headline text-headline-md text-light-on-surface">Connected Demo Accounts</h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">Fictional accounts owned by your user only.</p>
           </div>
 
-          {isLoading && <div className="h-24 animate-pulse rounded-xl bg-light-surface-container-low" />}
+          {isLoading && <div className="h-24 animate-pulse rounded-lg bg-light-surface-container-low" />}
 
           {!isLoading && accounts.length === 0 && (
-            <div className="rounded-xl border border-dashed border-light-outline-variant/60 bg-light-surface-container-low/60 p-6 text-center">
-              <Landmark className="mx-auto mb-2 h-8 w-8 text-light-outline" aria-hidden="true" />
+            <div className="rounded-lg border border-dashed border-light-outline-variant bg-light-surface-container-low p-6 text-center">
+              <Symbol name="account_balance" className="mx-auto mb-2 text-[32px] text-light-outline" />
               <p className="font-label text-label-lg text-light-on-surface">No demo bank accounts</p>
               <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
                 Add a fictional account to generate transactions and test syncing.
@@ -465,271 +456,336 @@ export default function BankAccountsPage() {
             </div>
           )}
 
-          {visibleAccounts.map((a) => {
-            const isUpiTracker = a.bank_name === 'UPI Imports'
-            return (
-            <div key={a.id} className="flex flex-col gap-gutter-sm rounded-xl border border-light-outline-variant/40 p-gutter-md">
-              <div className="flex items-start justify-between gap-gutter-sm">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-gutter-sm">
-                    <LogoMark name={a.bank_name} size={40} />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-gutter-xs">
-                        <h3 className="truncate font-title text-title-md text-light-on-surface">{a.display_name}</h3>
-                        <span className="rounded-full border border-light-outline-variant/40 bg-light-surface-container-low px-2 py-0.5 font-label text-label-md text-light-on-surface-variant">
-                          {isUpiTracker ? 'UPI' : 'DEMO'}
-                        </span>
+          <div className="flex flex-col gap-3">
+            {visibleAccounts.map((a) => {
+              const isUpiTracker = a.bank_name === 'UPI Imports'
+              return (
+                <article key={a.id} data-component-id="card-action" data-component-type="card" data-component-variant="action" className="bg-light-surface-container-lowest rounded-lg p-4 border border-light-outline-variant flex flex-col gap-3.5">
+                  <header className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-md bg-light-surface-container flex items-center justify-center shrink-0">
+                        <LogoMark name={a.bank_name} size={34} />
                       </div>
-                      <p className="mt-0.5 font-body text-body-sm text-light-on-surface-variant">{a.bank_name}</p>
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="truncate font-title text-title-lg text-light-on-surface">{a.display_name}</h3>
+                          <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" className="inline-flex items-center px-2 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant shrink-0">
+                            <span className="font-label text-label-sm">{isUpiTracker ? 'UPI' : 'DEMO'}</span>
+                          </span>
+                        </div>
+                        <p className="truncate font-mono text-mono-sm text-light-on-surface-variant">
+                          {a.bank_name} · {a.account_type} · {a.account_number_masked}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      data-component-id="button-icon"
+                      data-component-type="button"
+                      data-component-variant="icon"
+                      type="button"
+                      aria-label={`Delete ${a.display_name}`}
+                      className="inline-flex items-center justify-center w-8 h-8 rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change ease-state-change shrink-0 cursor-pointer"
+                      onClick={() => { if (confirm(isUpiTracker ? 'Delete this UPI import account and its imported transactions?' : 'Delete this demo account and its demo transactions?')) deleteAccount.mutate(a.id) }}
+                    >
+                      <Symbol name="delete" />
+                    </button>
+                  </header>
+
+                  <div className="flex flex-col gap-1">
+                    <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
+                      {isUpiTracker ? 'Imported history' : formatCurrency(safeNumber(a.current_balance))}
+                    </p>
+                    <div className="flex items-center gap-2 text-light-on-surface-variant">
+                      <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" role="status" aria-label="Connected" className="inline-block w-2 h-2 rounded-full bg-light-secondary shrink-0" />
+                      <span className="font-body text-body-sm tabular-nums">
+                        {isUpiTracker
+                          ? 'Tracking imported UPI transactions'
+                          : <>Connected{a.last_synced_at ? ` · Synced ${new Date(a.last_synced_at).toLocaleString()}` : ' (Demo)'}</>}
+                      </span>
                     </div>
                   </div>
-                  <p className="mt-2 font-mono text-mono-md text-light-on-surface-variant">
-                    {a.account_type} A� {a.account_number_masked}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="flex h-8 w-8 cursor-pointer shrink-0 items-center justify-center rounded-full text-light-on-surface-variant transition-colors duration-150 hover:bg-light-error-container hover:text-light-on-error-container"
-                  onClick={() => { if (confirm(isUpiTracker ? 'Delete this UPI import account and its imported transactions?' : 'Delete this demo account and its demo transactions?')) deleteAccount.mutate(a.id) }}
-                  aria-label="Delete account"
-                >
-                  <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
-                </button>
-              </div>
 
-              <p className="font-headline text-headline-md tabular-nums text-light-on-surface">
-                {isUpiTracker ? 'Imported history' : formatCurrency(safeNumber(a.current_balance))}
-              </p>
+                  {!isUpiTracker && (
+                    <footer className="flex flex-wrap items-center justify-between gap-1.5 pt-3 border-t border-light-outline-variant">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button type="button" className={accountAction} onClick={() => openAddTxn(a.id)}>
+                          <Symbol name="add" className="text-[15px]" />
+                          <span className="font-label text-label-md">Add Txn</span>
+                        </button>
+                        <button type="button" className={accountActionGhost} onClick={() => generateDemo.mutate({ accountId: a.id, days: 30 })} disabled={generateDemo.isPending}>
+                          <span className="font-label text-label-md tabular-nums">30d</span>
+                        </button>
+                        <button type="button" className={accountActionGhost} onClick={() => generateDemo.mutate({ accountId: a.id, days: 90 })} disabled={generateDemo.isPending}>
+                          <span className="font-label text-label-md tabular-nums">90d</span>
+                        </button>
+                        <button type="button" className={accountActionGhost} onClick={() => generateDemo.mutate({ accountId: a.id, days: 180 })} disabled={generateDemo.isPending}>
+                          <span className="font-label text-label-md tabular-nums">180d</span>
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        className="cursor-pointer px-2.5 py-1 rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface transition-colors duration-state-change"
+                        onClick={() => { if (confirm('Reset demo data for this account? This removes demo transactions/synced demo expenses but keeps manual expenses.')) resetDemo.mutate(a.id) }}
+                      >
+                        <span className="font-label text-label-md">Reset</span>
+                      </button>
+                    </footer>
+                  )}
+                </article>
+              )
+            })}
+          </div>
+        </section>
 
-              <div className="flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-light-primary" aria-hidden="true" />
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  {isUpiTracker
-                    ? 'Tracking account for imported UPI transactions (not a real balance)'
-                    : <>Connected{a.last_synced_at ? ` A� Synced ${new Date(a.last_synced_at).toLocaleString()}` : ' (Demo)'}</>}
-                </p>
-              </div>
-
-              {!isUpiTracker && (
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-light-outline-variant/25 pt-gutter-xs">
-                <button type="button" className={accountAction} onClick={() => openAddTxn(a.id)}>+ Add Txn</button>
-                <button type="button" className={accountActionGhost} onClick={() => generateDemo.mutate({ accountId: a.id, days: 30 })} disabled={generateDemo.isPending}>30d</button>
-                <button type="button" className={accountActionGhost} onClick={() => generateDemo.mutate({ accountId: a.id, days: 90 })} disabled={generateDemo.isPending}>90d</button>
-                <button type="button" className={accountActionGhost} onClick={() => generateDemo.mutate({ accountId: a.id, days: 180 })} disabled={generateDemo.isPending}>180d</button>
-                <button
-                  type="button"
-                  className="ml-auto cursor-pointer rounded-full px-1.5 py-1 font-label text-label-md text-light-on-surface-variant transition-colors duration-150 hover:text-light-on-surface"
-                  onClick={() => { if (confirm('Reset demo data for this account? This removes demo transactions/synced demo expenses but keeps manual expenses.')) resetDemo.mutate(a.id) }}
-                >
-                  Reset
-                </button>
-              </div>
-              )}
+        <section aria-label="Recent Demo Transactions" className="lg:col-span-8 flex flex-col gap-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-0.5">
+              <h2 className="font-headline text-headline-md text-light-on-surface">Recent Demo Transactions</h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">Simulated and stored in your app database for testing.</p>
             </div>
-          )})}
-        </div>
-
-        {/* Right: Recent Demo Transactions */}
-        <div className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg lg:col-span-8">
-          <div className="flex flex-wrap items-start justify-between gap-gutter-md">
-            <div>
-              <h2 className="font-headline text-headline-sm text-light-on-surface">Recent Demo Transactions</h2>
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                Simulated and stored in your app database for testing.
-              </p>
-            </div>
-              <button
-                type="button"
-                onClick={() => openAddTxn()}
-                disabled={!visibleAccounts.length}
-                className={cn(pillSecondary, 'shrink-0 whitespace-nowrap py-1.5')}
-              >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Add Transaction
+            <button
+              data-component-id="button-secondary"
+              data-component-type="button"
+              data-component-variant="secondary"
+              type="button"
+              onClick={() => openAddTxn()}
+              disabled={!visibleAccounts.length}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded bg-light-secondary-container text-light-on-secondary-container hover:bg-light-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Symbol name="add" />
+              <span className="font-label text-label-lg">Add Transaction</span>
             </button>
           </div>
 
-          {/* Filter Bar */}
-          <div className="flex flex-wrap items-center gap-gutter-sm">
-            <input
-              type="search"
-              placeholder="Search transactions..."
-              aria-label="Search demo transactions"
-              value={filter.q}
-              onChange={(e) => { setFilter((f) => ({ ...f, q: e.target.value })); setTxnPage(1) }}
-              className="min-w-[180px] flex-1 rounded-full border border-light-outline-variant/50 bg-light-surface-container-low px-3.5 py-1.5 font-body text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-            />
-            <select
-              value={filter.type}
-              onChange={(e) => { setFilter((f) => ({ ...f, type: e.target.value })); setTxnPage(1) }}
-              className={filterClass}
-              aria-label="Filter by transaction type"
-            >
-              <option value="all">All types</option>
-              <option value="CREDIT">Credit</option>
-              <option value="DEBIT">Debit</option>
-            </select>
-            <select
-              value={filter.category}
-              onChange={(e) => { setFilter((f) => ({ ...f, category: e.target.value })); setTxnPage(1) }}
-              className={filterClass}
-              aria-label="Filter by category"
-            >
-              <option value="all">All categories</option>
-              {categoryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select
-              value={filter.account}
-              onChange={(e) => { setFilter((f) => ({ ...f, account: e.target.value })); setTxnPage(1) }}
-              className={filterClass}
-              aria-label="Filter by bank account"
-            >
-              <option value="all">All accounts</option>
-              {accounts.map((a: BankAccount) => (
-                <option key={a.id} value={a.id}>{a.display_name} · {a.bank_name}</option>
-              ))}
-            </select>
-          </div>
+          <div data-component-id="table-interactive" data-component-type="table" data-component-variant="interactive" className="bg-light-surface-container-lowest rounded-lg border border-light-outline-variant overflow-hidden">
+            <div className="p-3 border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2.5 bg-light-surface-container-low">
+              <div className="relative flex-1 min-w-[180px]">
+                <Symbol name="search" className="text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="txn-search"
+                  type="search"
+                  placeholder="Search transactions..."
+                  aria-label="Search transactions"
+                  value={filter.q}
+                  onChange={(e) => { setFilter((f) => ({ ...f, q: e.target.value })); setTxnPage(1) }}
+                  className="w-full pl-9 pr-3 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:outline-none focus:ring-2 focus:ring-light-primary"
+                />
+              </div>
 
-          <div className="w-full overflow-x-auto rounded-xl bg-light-surface-container-lowest">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-light-outline-variant/40">
-                  <th scope="col" className="whitespace-nowrap py-2.5 pr-3 font-label text-label-md text-light-on-surface-variant">Date</th>
-                  <th scope="col" className="px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Description</th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Account</th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Category</th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Type</th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-label text-label-md text-light-on-surface-variant">Sync</th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right font-label text-label-md text-light-on-surface-variant">Amount</th>
-                  <th scope="col" className="whitespace-nowrap py-2.5 pl-3 text-right font-label text-label-md text-light-on-surface-variant">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-light-outline-variant/25">
-                {paginatedTransactions.map((t) => {
-                  const imp: any = importByTxn.get(t.id)
-                  return (
-                    <tr key={t.id} className="transition-colors duration-150 hover:bg-light-surface-container-low/60">
-                      <td className="whitespace-nowrap py-3 pr-3 font-body text-body-md tabular-nums text-light-on-surface-variant">{t.txn_date}</td>
-                      <td className="px-3 py-3 text-light-on-surface">
-                        <div className="flex flex-col">
-                          <span className="font-label text-label-lg">{t.description}</span>
-                          <span className="font-body text-body-sm text-light-on-surface-variant">
-                            {t.merchant_name || 'Demo merchant'} · {shortExternalId(t.external_txn_id)}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3">
-                        <BankAccountLabel account={accountById.get(t.bank_account_id) ?? null} linked />
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 font-body text-body-md text-light-on-surface-variant">{t.category_name || 'Other'}</td>
-                      <td className="whitespace-nowrap px-3 py-3">
-                        <span className="inline-flex items-center rounded-full border border-light-outline-variant/40 bg-light-surface-container-low px-2 py-0.5 font-label text-label-md text-light-on-surface-variant">
-                          {t.txn_type}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3">{statusBadge(imp?.import_status || 'pending_review')}</td>
-                      <td
-                        className={cn(
-                          'whitespace-nowrap px-3 py-3 text-right font-headline text-title-md tabular-nums',
-                          t.txn_type === 'CREDIT' ? 'text-light-secondary' : 'text-light-on-surface'
-                        )}
-                      >
-                        {t.txn_type === 'CREDIT' ? '+' : '-'}{formatCurrency(safeNumber(t.amount))}
-                      </td>
-                      <td className="whitespace-nowrap py-3 pl-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-light-on-surface-variant transition-colors duration-150 hover:bg-light-surface-container-high"
-                            onClick={() => openEditTxn(t)}
-                            aria-label="Edit transaction"
-                          >
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-light-on-surface-variant transition-colors duration-150 hover:bg-light-error-container hover:text-light-on-error-container"
-                            onClick={() => { if (confirm('Delete this demo transaction? Balance will be recalculated.')) deleteTxn.mutate(t) }}
-                            aria-label="Delete transaction"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-                {filtered.length === 0 && (
-                  <tr>
-                    <td colSpan={8} className="px-6 py-14 text-center">
-                      <p className="font-label text-label-lg text-light-on-surface">No transactions found</p>
-                      <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
-                        Add a demo account and generate transactions to see activity here.
-                      </p>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  id="filter-type"
+                  value={filter.type}
+                  onChange={(e) => { setFilter((f) => ({ ...f, type: e.target.value })); setTxnPage(1) }}
+                  className={filterClass}
+                  aria-label="Filter by type"
+                >
+                  <option value="all">All types</option>
+                  <option value="DEBIT">Debit</option>
+                  <option value="CREDIT">Credit</option>
+                </select>
 
-          {filtered.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-gutter-sm font-body text-body-sm text-light-on-surface-variant">
-              <span className="tabular-nums">
-                Showing {(currentTxnPage - 1) * txnPageSize + 1}–{Math.min(currentTxnPage * txnPageSize, filtered.length)} of {filtered.length}
-              </span>
-              <div className="flex items-center gap-gutter-sm">
-                <label className="inline-flex items-center gap-gutter-xs">
-                  Rows per page
-                  <select
-                    value={txnPageSize}
-                    onChange={(e) => { setTxnPageSize(Number(e.target.value)); setTxnPage(1) }}
-                    aria-label="Rows per page"
-                    className={filterClass}
-                  >
-                    {TRANSACTION_PAGE_SIZES.map((size) => (
-                      <option key={size} value={size}>{size}</option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setTxnPage((p) => Math.max(1, p - 1))}
-                  disabled={currentTxnPage <= 1}
-                  className={accountActionGhost}
+                <select
+                  id="filter-category"
+                  value={filter.category}
+                  onChange={(e) => { setFilter((f) => ({ ...f, category: e.target.value })); setTxnPage(1) }}
+                  className={filterClass}
+                  aria-label="Filter by category"
                 >
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                  Prev
-                </button>
-                <span className="font-label text-label-md tabular-nums text-light-on-surface">
-                  Page {currentTxnPage} of {totalTxnPages}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setTxnPage((p) => Math.min(totalTxnPages, p + 1))}
-                  disabled={currentTxnPage >= totalTxnPages}
-                  className={accountActionGhost}
+                  <option value="all">All categories</option>
+                  {categoryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+
+                <select
+                  id="filter-account"
+                  value={filter.account}
+                  onChange={(e) => { setFilter((f) => ({ ...f, account: e.target.value })); setTxnPage(1) }}
+                  className={filterClass}
+                  aria-label="Filter by account"
                 >
-                  Next
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                </button>
+                  <option value="all">All accounts</option>
+                  {accounts.map((a: BankAccount) => (
+                    <option key={a.id} value={a.id}>
+                      {a.display_name} ({formatMaskedAccountNumber(a.account_number_masked)})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
-          )}
-        </div>
-      </section>
 
-      {/* Add account modal */}
+            <div className="w-full overflow-x-auto">
+              <table className="w-full text-left border-collapse" aria-label="Recent demo transactions">
+                <thead>
+                  <tr className="border-b border-light-outline-variant bg-light-surface-container-low [&>th]:whitespace-nowrap">
+                    <th scope="col" aria-sort="descending" className="py-2.5 px-3.5 text-light-on-surface-variant">
+                      <span className="font-label text-label-md">Date</span>
+                    </th>
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant">
+                      <span className="font-label text-label-md">Description</span>
+                    </th>
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant">
+                      <span className="font-label text-label-md">Account</span>
+                    </th>
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant">
+                      <span className="font-label text-label-md">Category</span>
+                    </th>
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant text-right">
+                      <span className="font-label text-label-md">Amount</span>
+                    </th>
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant text-right">
+                      <span className="font-label text-label-md">Sync</span>
+                    </th>
+                    <th scope="col" className="py-2.5 px-3.5 text-light-on-surface-variant text-right">
+                      <span className="font-label text-label-md">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody id="txn-tbody" className="divide-y divide-light-outline-variant">
+                  {paginatedTransactions.map((t) => {
+                    const imp: any = importByTxn.get(t.id)
+                    const acc = accountById.get(t.bank_account_id)
+                    const masked = formatMaskedAccountNumber(acc?.account_number_masked)
+                    const accountLabel = acc
+                      ? `${acc.display_name} ··${masked.replace('•••• ', '')}`
+                      : 'Manual'
+                    return (
+                      <tr
+                        key={t.id}
+                        data-type={t.txn_type}
+                        data-category={t.category_name || 'Other'}
+                        className="hover:bg-light-surface-container-low transition-colors duration-state-change"
+                      >
+                        <td className="py-2.5 px-3.5 text-light-on-surface-variant tabular-nums whitespace-nowrap">
+                          <span className="font-body text-body-sm">{t.txn_date}</span>
+                        </td>
+                        <td className="py-2.5 px-3.5">
+                          <div className="flex flex-col">
+                            <span className="font-title text-title-md text-light-on-surface">{t.description}</span>
+                            <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                              {t.merchant_name || 'Demo merchant'} · {shortExternalId(t.external_txn_id)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3.5 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2" title={acc ? `${acc.display_name} · ${acc.bank_name} · ${masked}` : 'Manual transaction'}>
+                            <span className="w-8 h-8 rounded-md bg-light-surface-container flex items-center justify-center shrink-0">
+                              <LogoMark name={acc?.bank_name} size={28} />
+                            </span>
+                            <span className="font-body text-body-sm text-light-on-surface">{accountLabel}</span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3.5 text-light-on-surface-variant whitespace-nowrap">
+                          <span className="font-body text-body-sm">{t.category_name || 'Other'}</span>
+                        </td>
+                        <td className="py-2.5 px-3.5 text-right tabular-nums whitespace-nowrap">
+                          <span className={cn('font-title text-title-md', t.txn_type === 'CREDIT' ? 'text-light-secondary' : 'text-light-on-surface')}>
+                            {t.txn_type === 'CREDIT' ? '+' : '-'}{formatCurrency(safeNumber(t.amount))}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                          {statusBadge(imp?.import_status || 'pending_review')}
+                        </td>
+                        <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-0.5">
+                            <button
+                              type="button"
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change"
+                              onClick={() => openEditTxn(t)}
+                              aria-label="Edit transaction"
+                              title="Edit transaction"
+                            >
+                              <Symbol name="edit" className="text-[16px]" />
+                            </button>
+                            <button
+                              type="button"
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-light-on-surface-variant hover:bg-light-error-container hover:text-light-on-error-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change"
+                              onClick={() => { if (confirm('Delete this demo transaction? Balance will be recalculated.')) deleteTxn.mutate(t) }}
+                              aria-label="Delete transaction"
+                              title="Delete transaction"
+                            >
+                              <Symbol name="delete" className="text-[16px]" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                  {filtered.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-6 py-14 text-center">
+                        <Symbol name="receipt_long" className="mx-auto mb-2 text-[32px] text-light-outline" />
+                        <p className="font-label text-label-lg text-light-on-surface">No transactions found</p>
+                        <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+                          Add a demo account and generate transactions to see activity here.
+                        </p>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {filtered.length > 0 && (
+              <div className="px-3.5 py-2.5 border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-3 bg-light-surface-container-low">
+                <span id="txn-count" className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  Showing {(currentTxnPage - 1) * txnPageSize + 1}–{Math.min(currentTxnPage * txnPageSize, filtered.length)} of {filtered.length}
+                </span>
+
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">Rows per page</span>
+                    <select
+                      value={txnPageSize}
+                      onChange={(e) => { setTxnPageSize(Number(e.target.value)); setTxnPage(1) }}
+                      aria-label="Rows per page"
+                      className="pl-2 pr-6 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-md text-light-on-surface tabular-nums focus:outline-none focus:ring-2 focus:ring-light-primary"
+                    >
+                      {TRANSACTION_PAGE_SIZES.map((size) => (
+                        <option key={size} value={size}>{size}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setTxnPage((p) => Math.max(1, p - 1))}
+                      disabled={currentTxnPage <= 1}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container transition-colors duration-state-change cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Symbol name="chevron_left" className="text-[16px]" />
+                      <span className="font-label text-label-md">Prev</span>
+                    </button>
+                    <span className="font-label text-label-md text-light-on-surface tabular-nums px-1">
+                      Page {currentTxnPage} of {totalTxnPages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTxnPage((p) => Math.min(totalTxnPages, p + 1))}
+                      disabled={currentTxnPage >= totalTxnPages}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container transition-colors duration-state-change cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <span className="font-label text-label-md">Next</span>
+                      <Symbol name="chevron_right" className="text-[16px]" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
       {showAdd && (
         <Modal title="Add Demo Bank Account" onClose={() => setShowAdd(false)}>
           <div className="space-y-4">
-            <div className="rounded-xl border border-warning-container bg-warning-container/40 px-3 py-2 font-body text-body-sm text-on-warning-container">
+            <div className="rounded-lg border border-warning-container bg-warning-container/40 px-3 py-2 font-body text-body-sm text-on-warning-container">
               Demo only. Do not enter real bank credentials. Account numbers are fictional.
             </div>
             <Field label="Demo bank">
               <Select value={form.bankName} onValueChange={(val) => setForm((f) => ({ ...f, bankName: val }))}>
-                <SelectTrigger className="h-10 rounded-xl border-light-outline-variant/50 bg-light-surface-container-lowest">
+                <SelectTrigger className="h-10 rounded border-light-outline-variant/50 bg-light-surface-container-lowest">
                   <SelectValue placeholder="Select bank" />
                 </SelectTrigger>
                 <SelectContent>
@@ -765,13 +821,12 @@ export default function BankAccountsPage() {
         </Modal>
       )}
 
-      {/* Add/Edit txn modal */}
       {showTxn && (
         <Modal title={editingTxn ? 'Edit Demo Transaction' : 'Add Demo Transaction'} onClose={() => { setShowTxn(false); setEditingTxn(null) }}>
           <div className="space-y-4">
             <Field label="Account">
               <Select value={txnForm.accountId} onValueChange={(val) => setTxnForm((f) => ({ ...f, accountId: val }))} disabled={!!editingTxn}>
-                <SelectTrigger className="h-10 rounded-xl border-light-outline-variant/50 bg-light-surface-container-lowest">
+                <SelectTrigger className="h-10 rounded border-light-outline-variant/50 bg-light-surface-container-lowest">
                   <SelectValue placeholder="Select account" />
                 </SelectTrigger>
                 <SelectContent>
@@ -824,17 +879,16 @@ export default function BankAccountsPage() {
         </Modal>
       )}
 
-      {/* UPI import modal */}
       {showUpi && (
         <Modal title="Import UPI History (Safe)" onClose={() => setShowUpi(false)}>
           <div className="space-y-5">
-            <div className="rounded-xl border border-warning-container bg-warning-container/40 px-3 py-2 font-body text-body-sm text-on-warning-container">
+            <div className="rounded-lg border border-warning-container bg-warning-container/40 px-3 py-2 font-body text-body-sm text-on-warning-container">
               Direct Google Pay/Paytm history access is not supported for third-party web apps. Paste UPI SMS/transaction messages you own, or add one manually. No UPI PIN, bank login, or OTP is collected.
             </div>
 
             <Field label="Apply to bank account">
               <Select value={upiTargetAccountId} onValueChange={(val) => setUpiTargetAccountId(val)}>
-                <SelectTrigger className="h-10 rounded-xl border-light-outline-variant/50 bg-light-surface-container-lowest">
+                <SelectTrigger className="h-10 rounded border-light-outline-variant/50 bg-light-surface-container-lowest">
                   <SelectValue placeholder="Select bank account" />
                 </SelectTrigger>
                 <SelectContent>
@@ -859,7 +913,7 @@ export default function BankAccountsPage() {
                 value={upiSms}
                 onChange={(e) => setUpiSms(e.target.value)}
                 rows={5}
-                className="w-full rounded-xl border border-light-outline-variant/50 bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                className="w-full rounded-lg border border-light-outline-variant/50 bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
                 placeholder={'Rs.250.00 debited via UPI to Swiggy on 12-04-2026 Ref 123456789012\nINR 1200 credited to your account from Rahul via Google Pay on 10-04-2026'}
               />
               <div className="flex items-center justify-between gap-2">
@@ -875,7 +929,7 @@ export default function BankAccountsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <Field label="App">
                   <Select value={upiManual.sourceApp} onValueChange={(val) => setUpiManual((f) => ({ ...f, sourceApp: val as UpiSourceApp }))}>
-                    <SelectTrigger className="h-10 rounded-xl border-light-outline-variant/50 bg-light-surface-container-lowest">
+                    <SelectTrigger className="h-10 rounded border-light-outline-variant/50 bg-light-surface-container-lowest">
                       <SelectValue placeholder="Select app" />
                     </SelectTrigger>
                     <SelectContent>
@@ -922,7 +976,7 @@ export default function BankAccountsPage() {
           </div>
         </Modal>
       )}
-    </main>
+    </div>
   )
 }
 
@@ -939,7 +993,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-light-on-surface/40 p-4" onClick={onClose}>
       <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-6 shadow-xl"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-6 shadow-sm"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">

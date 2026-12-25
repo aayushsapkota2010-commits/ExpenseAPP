@@ -180,6 +180,7 @@ Migration `010_monetization.sql` is applied. Deploy the billing functions:
 ```powershell
 supabase functions deploy create-checkout-session
 supabase functions deploy create-portal-session
+supabase functions deploy get-pro-price
 supabase functions deploy stripe-webhook
 ```
 
@@ -196,7 +197,7 @@ In Stripe Dashboard → Developers → Webhooks, add endpoint
 `https://usrdwslktywsdrhyhoyf.supabase.co/functions/v1/stripe-webhook` for
 `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`.
 
-Free tier: 1 household, 100 expenses/month, no AI features (enforced by DB triggers and `ai-assistant`). Pro ($8/mo): unlimited households/expenses + AI. Set an admin by running `update public.profiles set is_admin = true where id = '<user-uuid>';` to access `/admin`.
+Free tier: 1 household, 100 expenses/month, no AI features (enforced by DB triggers and `ai-assistant`). Pro: unlimited households/expenses + AI, billed at the amount configured on `STRIPE_PRICE_ID` and shown in the UI via `get-pro-price`. Set an admin by running `update public.profiles set is_admin = true where id = '<user-uuid>';` to access `/admin`.
 
 ## 10. Exports
 

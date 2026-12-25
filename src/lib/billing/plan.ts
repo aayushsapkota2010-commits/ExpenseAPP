@@ -17,6 +17,14 @@ export type UsageInfo = {
   month_start: string
 }
 
+export type ProPriceInfo = {
+  amount: number | null
+  currency: string
+  interval: string
+  interval_count: number
+  label: string | null
+}
+
 export const FREE_PLAN: PlanInfo = {
   plan: 'free',
   status: 'active',
@@ -30,10 +38,7 @@ export const FREE_PLAN: PlanInfo = {
 
 export async function fetchMyPlan(): Promise<PlanInfo> {
   const { data, error } = await (supabase as any).rpc('get_my_plan')
-  if (error) {
-    console.warn('get_my_plan failed, defaulting to free:', error.message)
-    return FREE_PLAN
-  }
+  if (error) throw new Error(error.message || 'Could not load your plan')
   const row = Array.isArray(data) ? data[0] : data
   if (!row) return FREE_PLAN
   return {
@@ -72,6 +77,30 @@ async function readFunctionError(error: any, fallback: string): Promise<never> {
     }
   }
   throw new Error(error?.message || fallback)
+}
+
+export async function fetchProPrice(): Promise<ProPriceInfo | null> {
+  const { data, error } = await supabase.functions.invoke('get-pro-price')
+  if (error) {
+    console.warn('get-pro-price failed:', error.message)
+    return null
+  }
+  const row = data as ProPriceInfo | null
+  if (!row?.currency) return null
+  return {
+    amount: typeof row.amount === 'number' ? row.amount : null,
+    currency: row.currency,
+    interval: row.interval || 'month',
+    interval_count: Number(row.interval_count ?? 1),
+    label: typeof row.label === 'string' ? row.label : null,
+  }
+}
+
+export function formatProPricePeriod(price: ProPriceInfo | null): string {
+  if (!price) return '/mo'
+  const count = price.interval_count || 1
+  const unit = price.interval === 'year' ? 'yr' : price.interval === 'week' ? 'wk' : 'mo'
+  return count === 1 ? `/${unit}` : `/${count} ${unit}s`
 }
 
 export async function startCheckout(priceId?: string): Promise<string> {

@@ -13,7 +13,7 @@ import {
 } from '../../lib/notifications/preferences'
 import { Bell, Copy, Lock, Sparkles, User, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
-import { openBillingPortal, startCheckout } from '../../lib/billing/plan'
+import { formatProPricePeriod, openBillingPortal, startCheckout } from '../../lib/billing/plan'
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -26,7 +26,7 @@ const inputClass =
 export default function SettingsPage() {
   const { user } = useAuth()
   const { household, householdId } = useHousehold()
-  const { plan, usage } = usePlan()
+  const { plan, usage, proPrice } = usePlan()
   const queryClient = useQueryClient()
 
   const [activeTab, setActiveTab] = useState<'profile' | 'currency' | 'billing' | 'notifications' | 'security'>('profile')
@@ -327,7 +327,11 @@ export default function SettingsPage() {
                     onClick={async () => { setBillingLoading('checkout'); try { window.location.href = await startCheckout() } catch (e: any) { toast.error(e?.message || 'Could not start checkout') } finally { setBillingLoading(null) } }}
                     className={pillPrimary}
                   >
-                    {billingLoading === 'checkout' ? 'Redirecting…' : 'Upgrade to Pro — $8/mo'}
+                    {billingLoading === 'checkout'
+                      ? 'Redirecting…'
+                      : proPrice?.label
+                        ? `Upgrade to Pro — ${proPrice.label}${formatProPricePeriod(proPrice)}`
+                        : 'Upgrade to Pro'}
                   </button>
                 )}
                 <a href="/pricing" className={pillSecondary}>View pricing</a>
