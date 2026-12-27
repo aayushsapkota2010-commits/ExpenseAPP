@@ -29,6 +29,9 @@ const adminNavItem: NavItem = { href: '/admin', icon: 'shield', label: 'Admin' }
 const primaryNavItems = [...coreNavItems, ...secondaryNavItems.slice(0, 2)]
 const dropdownNavItems = secondaryNavItems.slice(2)
 
+const pageContainerClass = 'w-full px-3 sm:px-4 lg:px-6'
+const contentContainerClass = 'mx-auto w-full max-w-[1320px] px-4 sm:px-6 lg:px-8'
+
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
     'inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-2 font-label text-label-lg transition-colors duration-state-change ease-state-change',
@@ -50,7 +53,7 @@ function Symbol({ name, className, filled }: { name: string; className?: string;
 }
 
 export default function Layout() {
-  const { user, signOut, isConfigured } = useAuth()
+  const { user, signOut, isConfigured, loading } = useAuth()
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -123,6 +126,14 @@ export default function Layout() {
     )
   }
 
+  if (loading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-light-surface">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-light-primary border-t-transparent" aria-label="Loading session" />
+      </main>
+    )
+  }
+
   if (!user) {
     return <Navigate to="/login" replace />
   }
@@ -141,7 +152,7 @@ export default function Layout() {
       )}
 
       <header className="sticky top-0 z-30 border-b border-light-outline-variant bg-light-surface-container-lowest/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-[1320px] items-center justify-between gap-10 px-page-margin">
+        <div className={cn('flex h-16 items-center justify-between gap-10', pageContainerClass)}>
           <NavLink to="/" className="flex shrink-0 items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded">
             <span className="flex h-8 w-8 items-center justify-center rounded bg-light-primary text-light-on-primary">
               <Symbol name="account_balance_wallet" className="text-[18px]" />
@@ -222,7 +233,7 @@ export default function Layout() {
 
         {mobileOpen && (
           <div className="border-t border-light-outline-variant bg-light-surface-container-lowest lg:hidden">
-            <nav aria-label="Mobile navigation" className="grid gap-1 px-page-margin py-3">
+            <nav aria-label="Mobile navigation" className={cn('grid gap-1 py-3', pageContainerClass)}>
               {allNavItems.map((item) => (
                 <NavLink
                   key={item.href}
@@ -257,13 +268,13 @@ export default function Layout() {
       </header>
 
       <main className="min-w-0 flex-1">
-        <div className="mx-auto flex max-w-[1320px] flex-col gap-4 px-page-margin py-5">
+        <div className={cn('flex flex-col gap-4 py-5', contentContainerClass)}>
           <Outlet />
         </div>
       </main>
 
       <footer className="mt-auto border-t border-light-outline-variant bg-light-surface-container-lowest">
-        <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-4 px-page-margin py-3">
+        <div className={cn('flex flex-wrap items-center justify-between gap-4 py-3', pageContainerClass)}>
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-light-primary text-light-on-primary">
               <span className="font-label text-label-md">{displayName.charAt(0).toUpperCase()}</span>

@@ -614,29 +614,33 @@ export default function BankAccountsPage() {
               </div>
             </div>
 
-            <div className="w-full overflow-x-auto">
-              <table className="w-full text-left border-collapse" aria-label="Recent demo transactions">
+            <p className="px-3.5 py-1.5 border-b border-light-outline-variant bg-light-surface-container-low font-body text-body-sm text-light-on-surface-variant lg:hidden">
+              Scroll horizontally to view all columns
+            </p>
+
+            <div className="w-full max-w-full overflow-x-auto pb-1">
+              <table className="w-full min-w-[960px] text-left border-collapse" aria-label="Recent demo transactions">
                 <thead>
-                  <tr className="border-b border-light-outline-variant bg-light-surface-container-low [&>th]:whitespace-nowrap">
-                    <th scope="col" aria-sort="descending" className="py-2.5 px-3.5 text-light-on-surface-variant">
+                  <tr className="border-b border-light-outline-variant bg-light-surface-container-low [&>th]:whitespace-nowrap [&>th]:font-bold [&>th]:text-light-on-surface">
+                    <th scope="col" aria-sort="descending" className="py-2.5 px-3">
                       <span className="font-label text-label-md">Date</span>
                     </th>
-                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant">
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3">
                       <span className="font-label text-label-md">Description</span>
                     </th>
-                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant">
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3">
                       <span className="font-label text-label-md">Account</span>
                     </th>
-                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant">
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3">
                       <span className="font-label text-label-md">Category</span>
                     </th>
-                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant text-right">
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3 text-right">
                       <span className="font-label text-label-md">Amount</span>
                     </th>
-                    <th scope="col" aria-sort="none" className="py-2.5 px-3.5 text-light-on-surface-variant text-right">
+                    <th scope="col" aria-sort="none" className="py-2.5 px-3 text-right">
                       <span className="font-label text-label-md">Sync</span>
                     </th>
-                    <th scope="col" className="py-2.5 px-3.5 text-light-on-surface-variant text-right">
+                    <th scope="col" className="py-2.5 px-3 text-right">
                       <span className="font-label text-label-md">Actions</span>
                     </th>
                   </tr>
@@ -656,37 +660,37 @@ export default function BankAccountsPage() {
                         data-category={t.category_name || 'Other'}
                         className="hover:bg-light-surface-container-low transition-colors duration-state-change"
                       >
-                        <td className="py-2.5 px-3.5 text-light-on-surface-variant tabular-nums whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-light-on-surface-variant tabular-nums whitespace-nowrap">
                           <span className="font-body text-body-sm">{t.txn_date}</span>
                         </td>
-                        <td className="py-2.5 px-3.5">
-                          <div className="flex flex-col">
-                            <span className="font-title text-title-md text-light-on-surface">{t.description}</span>
-                            <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                        <td className="py-2.5 px-3 min-w-0">
+                          <div className="flex flex-col min-w-0">
+                            <span className="font-title text-title-md text-light-on-surface break-words">{t.description}</span>
+                            <span className="font-mono text-mono-sm text-light-on-surface-variant break-words">
                               {t.merchant_name || 'Demo merchant'} · {shortExternalId(t.external_txn_id)}
                             </span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-3.5 whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2" title={acc ? `${acc.display_name} · ${acc.bank_name} · ${masked}` : 'Manual transaction'}>
+                        <td className="py-2.5 px-3 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0" title={acc ? `${acc.display_name} · ${acc.bank_name} · ${masked}` : 'Manual transaction'}>
                             <span className="w-8 h-8 rounded-md bg-light-surface-container flex items-center justify-center shrink-0">
                               <LogoMark name={acc?.bank_name} size={28} />
                             </span>
-                            <span className="font-body text-body-sm text-light-on-surface">{accountLabel}</span>
+                            <span className="font-body text-body-sm text-light-on-surface break-words">{accountLabel}</span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-3.5 text-light-on-surface-variant whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-light-on-surface-variant whitespace-nowrap">
                           <span className="font-body text-body-sm">{t.category_name || 'Other'}</span>
                         </td>
-                        <td className="py-2.5 px-3.5 text-right tabular-nums whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
                           <span className={cn('font-title text-title-md', t.txn_type === 'CREDIT' ? 'text-light-secondary' : 'text-light-on-surface')}>
                             {t.txn_type === 'CREDIT' ? '+' : '-'}{formatCurrency(safeNumber(t.amount))}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           {statusBadge(imp?.import_status || 'pending_review')}
                         </td>
-                        <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-0.5">
                             <button
                               type="button"

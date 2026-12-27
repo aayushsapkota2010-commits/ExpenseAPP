@@ -130,8 +130,13 @@ export default function ExpensesPage() {
 
   const isLoading = householdLoading || expensesLoading
 
-  const parsedAi = aiInput.trim() ? parseNaturalLanguageExpense(aiInput, householdCategories) : null
-  const quickAddRateQuery = useExchangeRate(parsedAi?.currency_code, household?.currency_code)
+  const baseCurrency = household?.currency_code || 'USD'
+  const parsedAi = aiInput.trim() ? parseNaturalLanguageExpense(aiInput, householdCategories, baseCurrency) : null
+  const quickAddRateQuery = useExchangeRate(parsedAi?.currency_code, baseCurrency)
+  const isForeignQuickAdd = Boolean(parsedAi && parsedAi.currency_code !== baseCurrency)
+  const quickAddPreviewAmount = parsedAi?.amount != null
+    ? parsedAi.amount * (isForeignQuickAdd ? (quickAddRateQuery.data ?? 1) : 1)
+    : null
 
   const aiQuickAddMutation = useMutation({
     mutationFn: async () => {
@@ -139,6 +144,14 @@ export default function ExpensesPage() {
         throw new Error('Include an amount, e.g. "Spent $25 on lunch"')
       }
       if (!defaultBankId) throw new Error('Add a bank account first (Bank Accounts). Expenses must be linked to a bank transaction.')
+      const fromCurrency = parsedAi.currency_code || baseCurrency
+      let resolved
+      if (fromCurrency !== baseCurrency) {
+        resolved = await resolveExchangeRate(fromCurrency, baseCurrency, quickAddRateQuery.data)
+        if (resolved.source === 'fallback') {
+          toast.warning('Live rate unavailable; saved at 1:1 — check the amount before submitting again')
+        }
+      }
       const txn = await demoBankProvider.createTransaction({
         userId: user.id,
         bankAccountId: defaultBankId,
@@ -150,13 +163,7 @@ export default function ExpensesPage() {
       })
       const res = await syncBankTransactionToExpense(user.id, txn)
       if (res.status !== 'imported' || !res.expenseId) throw new Error(res.error || 'Failed to sync expense')
-      const baseCurrency = household?.currency_code || 'USD'
-      const fromCurrency = parsedAi.currency_code || baseCurrency
-      const resolved = await resolveExchangeRate(fromCurrency, baseCurrency, quickAddRateQuery.data)
-      if (resolved.source === 'fallback') {
-        toast.warning('Live rate unavailable; saved at 1:1 — check the amount before submitting again')
-      }
-      if (fromCurrency !== baseCurrency) {
+      if (fromCurrency !== baseCurrency && resolved) {
         await (supabase.from('expenses') as any).update({ currency_code: fromCurrency, amount_base: parsedAi.amount * resolved.rate, exchange_rate: resolved.rate }).eq('id', res.expenseId)
       }
       await checkBudgetAlerts(householdId)
@@ -380,7 +387,7 @@ export default function ExpensesPage() {
             />
             <input
               type="text"
-              placeholder='e.g. "Spent $45 on Uber to airport yesterday"'
+              placeholder={`e.g. "Spent 45 on Uber to airport yesterday" (defaults to ${baseCurrency})`}
               aria-label="Describe an expense in plain language"
               value={aiInput}
               onChange={(e) => setAiInput(e.target.value)}
@@ -389,7 +396,7 @@ export default function ExpensesPage() {
           </div>
           <button
             type="submit"
-            disabled={!parsedAi?.amount || aiQuickAddMutation.isPending || !defaultBankId}
+            disabled={!parsedAi?.amount || aiQuickAddMutation.isPending || !defaultBankId || (isForeignQuickAdd && quickAddRateQuery.isLoading)}
             className={`${primaryBtnClass} shrink-0`}
           >
             {aiQuickAddMutation.isPending ? 'Adding...' : 'Add expense'}
@@ -399,7 +406,12 @@ export default function ExpensesPage() {
         {parsedAi && (
           <div className="flex flex-wrap items-center gap-gutter-sm font-body text-body-sm text-light-on-surface-variant">
             <span className="rounded-full bg-light-secondary-container/50 px-2.5 py-1 font-label text-label-md text-light-on-secondary-container">
-              {parsedAi.amount ? formatCurrency(parsedAi.amount) : 'No amount detected'}
+              {quickAddPreviewAmount == null
+                ? 'No amount detected'
+                : isForeignQuickAdd && quickAddRateQuery.isLoading
+                  ? 'Converting...'
+                  : formatCurrency(quickAddPreviewAmount)}
+              {isForeignQuickAdd && ` (${parsedAi.currency_code})`}
             </span>
             <span className="rounded-full bg-light-surface-container-low px-2.5 py-1 font-label text-label-md text-light-on-surface">
               {parsedAi.suggestedCategoryName || 'Uncategorized'} ({Math.round(parsedAi.confidence * 100)}% match)
@@ -555,23 +567,23 @@ export default function ExpensesPage() {
         <div className="w-full overflow-x-auto rounded-2xl bg-light-surface-container-lowest">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-light-outline-variant/40">
-                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md text-light-on-surface-variant">
+                <tr className="border-b border-light-outline-variant bg-light-surface-container-low">
+                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md font-bold text-light-on-surface">
                   Date
                 </th>
-                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md text-light-on-surface-variant">
+                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md font-bold text-light-on-surface">
                   Description
                 </th>
-                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md text-light-on-surface-variant">
+                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md font-bold text-light-on-surface">
                   Category
                 </th>
-                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md text-light-on-surface-variant">
+                <th scope="col" className="px-gutter-lg py-3.5 font-label text-label-md font-bold text-light-on-surface">
                   Paid from
                 </th>
-                <th scope="col" className="px-gutter-lg py-3.5 text-right font-label text-label-md text-light-on-surface-variant">
+                <th scope="col" className="px-gutter-lg py-3.5 text-right font-label text-label-md font-bold text-light-on-surface">
                   Amount
                 </th>
-                <th scope="col" className="px-gutter-lg py-3.5 text-right font-label text-label-md text-light-on-surface-variant">
+                <th scope="col" className="px-gutter-lg py-3.5 text-right font-label text-label-md font-bold text-light-on-surface">
                   Actions
                 </th>
               </tr>

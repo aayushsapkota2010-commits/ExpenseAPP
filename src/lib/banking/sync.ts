@@ -7,6 +7,11 @@ async function getHouseholdId(userId: string): Promise<string | null> {
   return data?.household_id ? String(data.household_id) : null;
 }
 
+async function getHouseholdCurrency(householdId: string): Promise<string> {
+  const { data } = await (supabase.from('households') as any).select('currency_code').eq('id', householdId).maybeSingle();
+  return String(data?.currency_code || 'INR').toUpperCase();
+}
+
 async function ensureCategory(householdId: string, name: string): Promise<string | null> {
   const trimmed = name.trim() || 'Other';
   const { data: existing } = await supabase.from('categories').select('id,name').eq('household_id', householdId);
@@ -74,13 +79,14 @@ export async function syncBankTransactionToExpense(userId: string, txn: BankTran
   }
 
   const categoryId = await ensureCategory(householdId, categoryName);
+  const currencyCode = await getHouseholdCurrency(householdId);
 
   const payload = {
     household_id: householdId,
     user_id: userId,
     category_id: categoryId,
     amount: Number(txn.amount),
-    currency_code: 'INR',
+    currency_code: currencyCode,
     amount_base: Number(txn.amount),
     exchange_rate: 1,
     description: txn.description || txn.merchant_name || 'Bank transaction',

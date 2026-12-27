@@ -11,6 +11,7 @@ interface AuthContextType {
   loading: boolean
   isConfigured: boolean
   signIn: (email: string, password: string) => Promise<void>
+  signInWithGoogle: () => Promise<void>
   signUp: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
   resetPassword: (email: string) => Promise<void>
@@ -32,11 +33,44 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
     checkConfig()
 
-    supabase.auth.getSession().then(({ data: { session: s } }) => {
-      setSession(s)
-      setUser(s?.user ?? null)
-      setLoading(false)
-    })
+    const clearOAuthCallbackParams = (includeCode: boolean) => {
+      const url = new URL(window.location.href)
+      const search = new URLSearchParams(url.search)
+      const hash = new URLSearchParams(url.hash.replace(/^#/, ''))
+      const error = search.get('error') || hash.get('error')
+      const errorDescription = search.get('error_description') || hash.get('error_description')
+      if (error || errorDescription) {
+        toast.error('Google sign-in failed', {
+          description: decodeURIComponent(errorDescription || error || 'Authentication was cancelled.').slice(0, 300),
+        })
+      }
+      const keys = ['error', 'error_description', 'error_code', 'code', 'state', 'flowState']
+      for (const key of keys) {
+        if (includeCode || !['code', 'state', 'flowState'].includes(key)) {
+          search.delete(key)
+          hash.delete(key)
+        }
+      }
+      const nextUrl = `${url.pathname}${search.toString() ? `?${search.toString()}` : ''}${hash.toString() ? `#${hash.toString()}` : ''}`
+      if (nextUrl !== `${url.pathname}${url.search}${url.hash}`) {
+        window.history.replaceState(window.history.state, '', nextUrl)
+      }
+    }
+
+    clearOAuthCallbackParams(false)
+
+    supabase.auth
+      .getSession()
+      .then(({ data: { session: s } }) => {
+        setSession(s)
+        setUser(s?.user ?? null)
+        setLoading(false)
+        clearOAuthCallbackParams(true)
+      })
+      .catch(() => {
+        setLoading(false)
+        clearOAuthCallbackParams(true)
+      })
 
     const {
       data: { subscription },
@@ -51,6 +85,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const signIn = async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
+  }
+
+  const signInWithGoogle = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}/`,
+        queryParams: { prompt: 'select_account' },
+      },
+    })
+    if (error) {
+      if (/provider.*not enabled|unsupported provider/i.test(error.message)) {
+        throw new Error('Google sign-in is not enabled yet. Enable the Google provider in Supabase Dashboard → Authentication → Providers.')
+      }
+      throw error
+    }
   }
 
   const signUp = async (email: string, password: string) => {
@@ -76,6 +126,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     loading,
     isConfigured,
     signIn,
+    signInWithGoogle,
     signUp,
     signOut,
     resetPassword,

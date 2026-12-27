@@ -64,15 +64,28 @@ export function suggestCategory(
 
 export function parseNaturalLanguageExpense(
   input: string,
-  categories: Array<{ id: string; name: string }>
+  categories: Array<{ id: string; name: string }>,
+  defaultCurrency = 'USD'
 ): ParsedExpense {
   const trimmed = input.trim()
-  let currency_code = 'USD'
-  if (trimmed.includes('€') || /\beur\b/i.test(trimmed)) currency_code = 'EUR'
-  else if (trimmed.includes('£') || /\bgbp\b/i.test(trimmed)) currency_code = 'GBP'
-  else if (trimmed.includes('₹') || /\binr\b/i.test(trimmed)) currency_code = 'INR'
+  const baseCurrency = /^[A-Z]{3}$/.test(defaultCurrency) ? defaultCurrency : 'USD'
+  const rupeeCurrency = ['INR', 'NPR', 'PKR', 'LKR'].includes(baseCurrency) ? baseCurrency : 'INR'
+  let currency_code = baseCurrency
 
-  const amountMatch = trimmed.match(/(?:[$€£₹]\s*)?(\d+(?:\.\d{1,2})?)/)
+  if (/C\$|\bCAD\b/i.test(trimmed)) currency_code = 'CAD'
+  else if (/A\$|\bAUD\b/i.test(trimmed)) currency_code = 'AUD'
+  else if (/R\$|\bBRL\b/i.test(trimmed)) currency_code = 'BRL'
+  else if (trimmed.includes('€') || /\bEUR\b/i.test(trimmed)) currency_code = 'EUR'
+  else if (trimmed.includes('£') || /\bGBP\b/i.test(trimmed)) currency_code = 'GBP'
+  else if (/\bCNY\b|\byuan\b/i.test(trimmed)) currency_code = 'CNY'
+  else if (/\bCHF\b|\bfrancs?\b/i.test(trimmed)) currency_code = 'CHF'
+  else if (trimmed.includes('¥') || /\bJPY\b|\byen\b/i.test(trimmed)) currency_code = 'JPY'
+  else if (/\bUSD\b|\bdollars?\b/i.test(trimmed) || (trimmed.includes('$') && !/[CA]\$/.test(trimmed))) currency_code = 'USD'
+  else if (trimmed.includes('₹') || /\bINR\b|\bNPR\b|\bPKR\b|\bLKR\b|\bRs\.?(?=\s|\d|$)|\bR\.s\.?(?=\s|\d|$)|\brupees?\b/i.test(trimmed)) currency_code = rupeeCurrency
+
+  const amountMatch =
+    trimmed.match(/(?:[$€£₹]|C\$|A\$|R\$|\b(?:USD|EUR|GBP|INR|NPR|PKR|LKR|CAD|AUD|CHF|CNY|BRL|Rs\.?|R\.s\.?))\s*(\d+(?:\.\d{1,2})?)/i) ??
+    trimmed.match(/\b(\d+(?:\.\d{1,2})?)\b/)
   const amount = amountMatch ? Number(amountMatch[1]) : null
 
   const now = new Date()
@@ -85,7 +98,9 @@ export function parseNaturalLanguageExpense(
 
   let description = trimmed
     .replace(/\b(spent|paid|bought|for|on|at|yesterday|today)\b/gi, ' ')
-    .replace(/[$€£₹]\s*\d+(?:\.\d{1,2})?/g, ' ')
+    .replace(/(?:[$€£₹]|C\$|A\$|R\$)\s*\d+(?:\.\d{1,2})?/gi, ' ')
+    .replace(/\b(?:Rs\.?|R\.s\.?)\s*/gi, ' ')
+    .replace(/\b(?:USD|EUR|GBP|INR|NPR|PKR|LKR|CAD|AUD|CHF|CNY|BRL|rupees?|dollars?|euros?|pounds?|yen|yuan|francs?)\b/gi, ' ')
     .replace(/\b\d+(?:\.\d{1,2})?\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

@@ -114,14 +114,14 @@ export default function AdminPage() {
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[760px] text-left">
             <thead>
-              <tr className="border-b border-light-outline-variant/40 font-label text-label-md text-light-on-surface-variant">
-                <th className="py-2.5 pr-4 font-semibold">User</th>
-                <th className="py-2.5 pr-4 font-semibold">Plan</th>
-                <th className="py-2.5 pr-4 font-semibold">Status</th>
-                <th className="py-2.5 pr-4 font-semibold">Households</th>
-                <th className="py-2.5 pr-4 font-semibold">Expenses (mo)</th>
-                <th className="py-2.5 pr-4 font-semibold">Joined</th>
-                <th className="py-2.5 font-semibold">Action</th>
+              <tr className="border-b border-light-outline-variant bg-light-surface-container-low font-label text-label-md font-bold text-light-on-surface">
+                <th className="py-2.5 pr-4">User</th>
+                <th className="py-2.5 pr-4">Plan</th>
+                <th className="py-2.5 pr-4">Status</th>
+                <th className="py-2.5 pr-4">Households</th>
+                <th className="py-2.5 pr-4">Expenses (mo)</th>
+                <th className="py-2.5 pr-4">Joined</th>
+                <th className="py-2.5">Action</th>
               </tr>
             </thead>
             <tbody className="font-body text-body-sm text-light-on-surface">

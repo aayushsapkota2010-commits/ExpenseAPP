@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
@@ -18,9 +18,14 @@ const inputBase =
   'w-full rounded-xl border bg-light-surface-container-low pl-10 pr-gutter-md py-2.5 text-body-md text-light-on-surface transition-colors duration-150 placeholder:text-light-on-surface-variant/60 focus:bg-light-surface-container-lowest focus:outline-none focus:ring-1'
 
 export default function LoginPage() {
-  const { signIn, isConfigured } = useAuth()
+  const { signIn, signInWithGoogle, isConfigured, user, loading: authLoading } = useAuth()
   const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
+  const [googleLoading, setGoogleLoading] = useState(false)
+
+  useEffect(() => {
+    if (!authLoading && user) navigate('/', { replace: true })
+  }, [authLoading, user, navigate])
 
   // Hooks must always be called in the same order - useForm before any conditional return
   const {
@@ -69,6 +74,16 @@ export default function LoginPage() {
       }
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true)
+    try {
+      await signInWithGoogle()
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not start Google sign-in')
+      setGoogleLoading(false)
     }
   }
 
@@ -216,10 +231,21 @@ export default function LoginPage() {
 
             <button
               type="button"
-              className="inline-flex w-full items-center justify-center gap-gutter-sm rounded-full bg-light-surface-container-low px-gutter-lg py-2.5 font-label text-label-lg text-light-on-surface transition-colors duration-150 hover:bg-light-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              onClick={handleGoogleSignIn}
+              disabled={googleLoading || loading}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-surface-container-low px-gutter-lg py-2.5 font-label text-label-lg text-light-on-surface transition-colors duration-150 hover:bg-light-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <Mail className="h-[18px] w-[18px]" aria-hidden="true" />
-              <span>Continue with Google</span>
+              {googleLoading ? (
+                <LoaderCircle className="h-[18px] w-[18px] animate-spin" aria-hidden="true" />
+              ) : (
+                <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.59a5.64 5.64 0 0 1-2.44 3.7v3.09h3.95c2.31-2.13 3.65-5.26 3.65-9.03Z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.95-3.09c-1.08.72-2.45 1.16-3.98 1.16-3.06 0-5.65-2.07-6.58-4.85H1.29v3.19A12 12 0 0 0 12 24Z" />
+                  <path fill="#FBBC05" d="M5.42 14.31a7.2 7.2 0 0 1 0-4.62V6.5H1.29a12 12 0 0 0 0 11l4.13-3.19Z" />
+                  <path fill="#EA4335" d="M12 4.84c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.18 15.24 0 12 0A12 12 0 0 0 1.29 6.5l4.13 3.19C6.35 6.91 8.94 4.84 12 4.84Z" />
+                </svg>
+              )}
+              <span>{googleLoading ? 'Redirecting to Google...' : 'Continue with Google'}</span>
             </button>
           </div>
 

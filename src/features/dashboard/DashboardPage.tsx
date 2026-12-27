@@ -442,20 +442,20 @@ export default function DashboardPage() {
             <div className="w-full overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-light-outline-variant/40">
-                    <th scope="col" className="py-3 pr-gutter-md font-label text-label-md text-light-on-surface-variant">
+                  <tr className="border-b border-light-outline-variant bg-light-surface-container-low">
+                    <th scope="col" className="py-3 pr-gutter-md font-label text-label-md font-bold text-light-on-surface">
                       Date
                     </th>
-                    <th scope="col" className="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-md font-bold text-light-on-surface">
                       Description
                     </th>
-                    <th scope="col" className="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-md font-bold text-light-on-surface">
                       Category
                     </th>
-                    <th scope="col" className="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-md font-bold text-light-on-surface">
                       Paid from
                     </th>
-                    <th scope="col" className="py-3 pl-gutter-md text-right font-label text-label-md text-light-on-surface-variant">
+                    <th scope="col" className="py-3 pl-gutter-md text-right font-label text-label-md font-bold text-light-on-surface">
                       Amount
                     </th>
                   </tr>
