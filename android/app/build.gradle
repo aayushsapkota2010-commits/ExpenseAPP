@@ -7,14 +7,20 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+def releaseStoreFile = System.getenv('EXPENSE_RELEASE_STORE_FILE') ?: project.findProperty('EXPENSE_RELEASE_STORE_FILE')
+def releaseStorePassword = System.getenv('EXPENSE_RELEASE_STORE_PASSWORD') ?: project.findProperty('EXPENSE_RELEASE_STORE_PASSWORD')
+def releaseKeyAlias = System.getenv('EXPENSE_RELEASE_KEY_ALIAS') ?: project.findProperty('EXPENSE_RELEASE_KEY_ALIAS')
+def releaseKeyPassword = System.getenv('EXPENSE_RELEASE_KEY_PASSWORD') ?: project.findProperty('EXPENSE_RELEASE_KEY_PASSWORD')
+def hasReleaseSigning = releaseStoreFile && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
 android {
     namespace = "com.expensemanager.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.expensemanager.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,10 +28,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) signingConfig signingConfigs.release
         }
     }
 }

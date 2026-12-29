@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
@@ -26,6 +26,8 @@ import { useExchangeRate } from '../../shared/hooks/useExchangeRate'
 import { resolveExchangeRate } from '../../lib/exchange/rates'
 import { extractReceipt } from '../../lib/ai/assistant'
 
+const NativeExpenseFormView = lazy(() => import('../native/views/NativeExpenseFormView'))
+
 function BankLogo({ name }: { name: string }) {
   const logo = getBankLogo(name)
   if (logo) return <img src={logo.src} alt={logo.alt} loading="lazy" className="h-7 w-7 shrink-0 rounded-md bg-white object-contain p-0.5 ring-1 ring-slate-200" />
@@ -49,7 +51,7 @@ const schema = z.object({
   expense_date: z.string().min(1, 'Date is required'),
 })
 
-interface ExpenseFormData {
+export interface ExpenseFormData {
   bank_account_id: string
   category_id: string
   amount: string
@@ -308,6 +310,36 @@ export default function ExpenseFormPage() {
   }
 
   const pageLoading = authLoading || householdLoading || dataLoading
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="nat-stack"><div className="nat-skeleton h-40" /></div>}>
+        <NativeExpenseFormView
+          isEdit={Boolean(id)}
+          pageLoading={pageLoading}
+          householdId={householdId}
+          noCategories={noCategories}
+          bankAccounts={bankAccounts}
+          categories={categories}
+          register={register}
+          setValue={setValue}
+          errors={errors}
+          handleSubmit={handleSubmit}
+          onSubmit={onSubmit}
+          currency={currency}
+          selectedCategoryId={selectedCategoryId}
+          aiSuggestion={aiSuggestion}
+          receiptFile={receiptFile}
+          setReceiptFile={setReceiptFile}
+          isScanning={isScanning}
+          onCameraCapture={() => void handleCameraCapture()}
+          onScanReceipt={(file) => void scanReceipt(file)}
+          loading={loading}
+          onCancel={() => navigate('/expenses')}
+        />
+      </Suspense>
+    )
+  }
 
   return (
     <div className="mx-auto max-w-2xl px-0 pb-28 pt-0 sm:px-4 lg:p-4">

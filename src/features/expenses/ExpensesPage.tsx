@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
@@ -31,6 +31,9 @@ import { resolveExchangeRate } from '../../lib/exchange/rates'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
 import { syncBankTransactionToExpense } from '../../lib/banking/sync'
 import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
+import { isNativeApp } from '../../lib/native/platform'
+
+const NativeExpensesView = lazy(() => import('../native/views/NativeExpensesView'))
 
 function monthRange(month: string | null | undefined) {
   if (!month || !/^\d{4}-\d{2}$/.test(month)) return null
@@ -289,6 +292,58 @@ export default function ExpensesPage() {
     setMinAmount('')
     setMaxAmount('')
     setPage(1)
+  }
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="nat-stack"><div className="nat-skeleton h-12" /></div>}>
+        <NativeExpensesView
+          isLoading={isLoading}
+          householdId={householdId}
+          householdName={household?.name}
+          isViewingShared={isViewingShared}
+          sharedMonth={sharedView?.month}
+          search={search}
+          setSearch={setSearch}
+          categoryFilter={categoryFilter}
+          setCategoryFilter={setCategoryFilter}
+          accountFilter={accountFilter}
+          setAccountFilter={setAccountFilter}
+          dateFrom={dateFrom}
+          setDateFrom={setDateFrom}
+          dateTo={dateTo}
+          setDateTo={setDateTo}
+          minAmount={minAmount}
+          setMinAmount={setMinAmount}
+          maxAmount={maxAmount}
+          setMaxAmount={setMaxAmount}
+          page={currentPage}
+          totalPages={totalPages}
+          setPage={setPage}
+          categories={categories}
+          householdCategories={householdCategories}
+          spendableAccounts={spendableAccounts}
+          filtered={filtered}
+          paginated={paginated}
+          hasActiveFilters={hasActiveFilters}
+          activeFilterCount={activeFilterCount}
+          clearFilters={clearFilters}
+          onDelete={(expense) => deleteMutation.mutate(expense)}
+          deletePending={deleteMutation.isPending}
+          aiInput={aiInput}
+          setAiInput={setAiInput}
+          parsedAi={parsedAi}
+          quickAddPreviewAmount={quickAddPreviewAmount}
+          quickAddRateLoading={quickAddRateQuery.isLoading}
+          defaultBankId={defaultBankId}
+          onQuickAdd={() => aiQuickAddMutation.mutate()}
+          quickAddPending={aiQuickAddMutation.isPending}
+          onImportCsv={(file) => csvImportMutation.mutate(file)}
+          csvImportPending={csvImportMutation.isPending}
+          accountForExpense={accountForExpense}
+        />
+      </Suspense>
+    )
   }
 
   if (isLoading) {

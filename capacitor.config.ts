@@ -6,12 +6,13 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   server: {
     androidScheme: 'https',
+    cleartext: false,
   },
   plugins: {
     StatusBar: {
       overlaysWebView: false,
-      style: 'LIGHT',
-      backgroundColor: '#F7FAF8',
+      style: 'DARK',
+      backgroundColor: '#F5F8F6',
     },
     Keyboard: {
       resize: 'native',

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { App as CapApp } from '@capacitor/app'
 import { useAuth } from '../../app/providers'
@@ -8,6 +8,8 @@ import { cn } from '../../shared/components/ui/button'
 import { CommandPalette } from '../../shared/components/CommandPalette'
 import { MobileBottomSheet } from '../../shared/components/MobileBottomSheet'
 import { isNativeApp } from '../../lib/native/platform'
+
+const NativeLayout = lazy(() => import('../native/NativeLayout').then((m) => ({ default: m.NativeLayout })))
 
 type NavItem = { href: string; icon: string; label: string }
 
@@ -172,6 +174,24 @@ export default function Layout() {
   const email = user.email ?? ''
   const fullName = (user.user_metadata?.full_name as string | undefined)?.trim()
   const displayName = fullName || email.split('@')[0] || 'User'
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="nat-shell" />}>
+        <NativeLayout
+          displayName={displayName}
+          email={email}
+          isOnline={isOnline}
+          moreItems={mobileMoreItems}
+          moreOpen={mobileMoreOpen}
+          onMoreOpenChange={setMobileMoreOpen}
+          onSignOut={() => void signOut()}
+        >
+          <Outlet />
+        </NativeLayout>
+      </Suspense>
+    )
+  }
 
   const tabItemClass = (active: boolean) =>
     cn(

@@ -42,13 +42,13 @@ export async function configureNativeChrome(): Promise<void> {
     // Not supported on all platforms.
   }
   try {
-    await StatusBar.setStyle({ style: Style.Light })
+    await StatusBar.setStyle({ style: Style.Dark })
   } catch {
     // Ignore styling failures on unsupported webviews.
   }
   if (Capacitor.getPlatform() === 'android') {
     try {
-      await StatusBar.setBackgroundColor({ color: '#F7FAF8' })
+      await StatusBar.setBackgroundColor({ color: '#F5F8F6' })
     } catch {
       // Ignore background color failures.
     }

@@ -10,6 +10,8 @@ import App from './app/App'
 import { configureNativeChrome, isNativeApp } from './lib/native/platform'
 
 if (isNativeApp()) {
+  document.documentElement.dataset.platform = 'native'
+  void import('./styles/native.css')
   void configureNativeChrome()
   if ('serviceWorker' in navigator) {
     void navigator.serviceWorker.getRegistrations().then((registrations) => {

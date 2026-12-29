@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
@@ -20,6 +21,9 @@ import { formatDate } from '../../shared/utils/date'
 import { formatNumber } from '../../shared/utils/formatters'
 import BankAccountLabel from '../../shared/components/BankAccountLabel'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
+import { isNativeApp } from '../../lib/native/platform'
+
+const NativeDashboardView = lazy(() => import('../native/views/NativeDashboardView'))
 
 type RecentExpense = {
   id: string
@@ -212,6 +216,27 @@ export default function DashboardPage() {
     (!!userId &&
       !!householdId &&
       (statsLoading || bankAccountsLoading || bankTransactionsLoading))
+
+  if (isNativeApp()) {
+    const recentList = stats?.recent ?? []
+    const rawName = (typeof user?.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '') || user?.email?.split('@')[0] || 'there'
+    const firstName = rawName.split(/[.\s]/)[0] || 'there'
+    return (
+      <Suspense fallback={<div className="nat-stack"><div className="nat-skeleton h-44" /></div>}>
+        <NativeDashboardView
+          isLoading={isLoading}
+          stats={stats}
+          bankBalance={bankBalance}
+          currency={household?.currency_code || dominantCurrency(recentList) || 'INR'}
+          greeting={greeting}
+          todayLabel={todayLabel}
+          monthLabel={monthLabel}
+          displayName={firstName.charAt(0).toUpperCase() + firstName.slice(1)}
+          accountByTransaction={accountByTransaction}
+        />
+      </Suspense>
+    )
+  }
 
   if (isLoading) return <DashboardSkeleton />
 

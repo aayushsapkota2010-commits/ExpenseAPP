@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
@@ -7,6 +7,9 @@ import { formatCurrency } from '../../shared/utils/currency'
 import { toast } from 'sonner'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
+import { isNativeApp } from '../../lib/native/platform'
+
+const NativeBudgetsView = lazy(() => import('../native/views/NativeBudgetsView'))
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -129,6 +132,30 @@ export default function BudgetsPage() {
     },
     onError: (error: any) => toast.error(error.message || 'Failed to create budget'),
   })
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="nat-stack"><div className="nat-skeleton h-36" /></div>}>
+        <NativeBudgetsView
+          isLoading={isLoading}
+          householdId={householdId}
+          currencyCode={currencyCode}
+          fallbackPeriod={fallbackPeriod}
+          categories={categories}
+          budgets={budgets}
+          expenses={expenses}
+          showForm={showForm}
+          setShowForm={setShowForm}
+          newBudget={newBudget}
+          setNewBudget={setNewBudget}
+          onCreate={(data) => createMutation.mutate(data)}
+          createPending={createMutation.isPending}
+          onDelete={(id) => deleteMutation.mutate(id)}
+          deletePending={deleteMutation.isPending}
+        />
+      </Suspense>
+    )
+  }
 
   if (isLoading) {
     return (
