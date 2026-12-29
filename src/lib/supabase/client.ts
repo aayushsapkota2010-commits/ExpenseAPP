@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '../../types/database'
+import { isNativeApp, nativeAuthStorage } from '../native/platform'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -11,9 +12,10 @@ if (!supabaseUrl || !supabaseAnonKey) {
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     flowType: 'pkce',
-    detectSessionInUrl: true,
+    detectSessionInUrl: !isNativeApp(),
     persistSession: true,
     autoRefreshToken: true,
+    ...(isNativeApp() ? { storage: nativeAuthStorage } : {}),
   },
 })
 

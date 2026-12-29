@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
-import { createBrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, createHashRouter } from 'react-router-dom'
 import Layout from '../features/layout/Layout'
+import { isNativeApp } from '../lib/native/platform'
 
 const LoginPage = lazy(() => import('../features/auth/pages/LoginPage'))
 const RegisterPage = lazy(() => import('../features/auth/pages/RegisterPage'))
@@ -36,7 +37,7 @@ function withSuspense(Component: React.ComponentType) {
   )
 }
 
-const router = createBrowserRouter([
+const appRoutes = [
   {
     path: '/',
     element: <Layout />,
@@ -61,6 +62,8 @@ const router = createBrowserRouter([
   { path: 'register', element: withSuspense(RegisterPage) },
   { path: 'forgot-password', element: withSuspense(ForgotPasswordPage) },
   { path: 'reset-password', element: withSuspense(ResetPasswordPage) },
-])
+]
+
+const router = isNativeApp() ? createHashRouter(appRoutes) : createBrowserRouter(appRoutes)
 
 export default router

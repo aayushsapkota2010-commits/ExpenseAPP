@@ -284,7 +284,7 @@ export default function DashboardPage() {
       {/* Hero balance & burn-rate banner */}
       <section
         aria-label="Primary balance and burn rate"
-        className="grid grid-cols-1 items-center gap-gutter-lg rounded-2xl bg-light-primary p-gutter-xl text-light-on-primary lg:grid-cols-12"
+        className="grid grid-cols-1 items-center gap-gutter-lg rounded-2xl bg-light-primary p-4 text-light-on-primary sm:p-gutter-xl lg:grid-cols-12"
       >
         <div className="flex flex-col gap-gutter-sm lg:col-span-7">
           <div className="flex flex-wrap items-center gap-gutter-sm">
@@ -353,8 +353,8 @@ export default function DashboardPage() {
       </section>
 
       {/* KPI strip */}
-      <section aria-label="Key spending metrics" className="grid grid-cols-1 items-stretch gap-gutter-lg md:grid-cols-3">
-        <article className="flex h-full flex-col justify-between gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
+      <section aria-label="Key spending metrics" className="grid grid-cols-2 items-stretch gap-3 md:grid-cols-3 md:gap-gutter-lg">
+        <article className="col-span-2 flex h-full flex-col justify-between gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-4 sm:p-gutter-lg md:col-span-1 md:gap-gutter-md">
           <header className="flex items-center justify-between gap-gutter-sm">
             <h2 className="font-label text-label-md text-light-on-surface-variant">Total spent</h2>
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-light-surface-container-low text-light-primary">
@@ -362,42 +362,42 @@ export default function DashboardPage() {
             </span>
           </header>
           <div>
-            <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">
+            <p className="font-headline text-2xl tabular-nums text-light-on-surface sm:text-display-md">
               {formatCurrency(stats?.total_amount || 0, currency)}
             </p>
             <p className="mt-gutter-xs font-body text-body-sm text-light-on-surface-variant">All time tracked</p>
           </div>
         </article>
 
-        <article className="flex h-full flex-col justify-between gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
+        <article className="flex h-full flex-col justify-between gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-4 sm:p-gutter-lg md:gap-gutter-md">
           <header className="flex items-center justify-between gap-gutter-sm">
             <h2 className="font-label text-label-md text-light-on-surface-variant">This month</h2>
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-light-surface-container-low text-light-primary">
+            <span className="hidden h-9 w-9 items-center justify-center rounded-full bg-light-surface-container-low text-light-primary sm:flex">
               <BarChart3 className="h-[18px] w-[18px]" aria-hidden="true" />
             </span>
           </header>
           <div>
-            <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">
+            <p className="font-headline text-xl tabular-nums text-light-on-surface min-[380px]:text-2xl sm:text-display-md">
               {formatCurrency(stats?.monthly_amount || 0, currency)}
             </p>
-            <p className="mt-gutter-xs font-body text-body-sm text-light-on-surface-variant">
-              {formatNumber(stats?.monthly_count || 0)} expenses in {monthLabel}
+            <p className="mt-gutter-xs font-body text-xs text-light-on-surface-variant sm:text-body-sm">
+              {formatNumber(stats?.monthly_count || 0)} in {monthLabel}
             </p>
           </div>
         </article>
 
-        <article className="flex h-full flex-col justify-between gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
+        <article className="flex h-full flex-col justify-between gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-4 sm:p-gutter-lg md:gap-gutter-md">
           <header className="flex items-center justify-between gap-gutter-sm">
             <h2 className="font-label text-label-md text-light-on-surface-variant">Transactions</h2>
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-warning-container text-on-warning-container">
+            <span className="hidden h-9 w-9 items-center justify-center rounded-full bg-warning-container text-on-warning-container sm:flex">
               <AlertCircle className="h-[18px] w-[18px]" aria-hidden="true" />
             </span>
           </header>
           <div>
-            <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">
+            <p className="font-headline text-xl tabular-nums text-light-on-surface min-[380px]:text-2xl sm:text-display-md">
               {formatNumber(stats?.total_expenses || 0)}
             </p>
-            <p className="mt-gutter-xs font-body text-body-sm text-light-on-surface-variant">Tracked expenses</p>
+            <p className="mt-gutter-xs font-body text-xs text-light-on-surface-variant sm:text-body-sm">Tracked expenses</p>
           </div>
         </article>
       </section>
@@ -407,7 +407,7 @@ export default function DashboardPage() {
         aria-label="Recent expenses and quick actions"
         className="grid grid-cols-1 items-start gap-gutter-lg lg:grid-cols-12"
       >
-        <div className="flex flex-col gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-gutter-lg lg:col-span-8">
+        <div className="flex flex-col gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-4 sm:p-gutter-lg lg:col-span-8">
           <div className="flex items-center justify-between gap-gutter-md">
             <div>
               <h2 className="font-headline text-headline-sm text-light-on-surface">Recent expenses</h2>
@@ -439,7 +439,39 @@ export default function DashboardPage() {
               </Button>
             </div>
           ) : (
-            <div className="w-full overflow-x-auto">
+            <>
+              <div className="divide-y divide-light-outline-variant/25 lg:hidden">
+                {recent.map((expense) => {
+                  const bankName = expense.source === 'demo_bank' && expense.bank_transaction_id
+                    ? accountByTransaction.get(expense.bank_transaction_id)?.bank_name
+                    : null
+                  return (
+                    <Link
+                      key={expense.id}
+                      to={`/expenses/${expense.id}/edit`}
+                      className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
+                    >
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-light-surface-container-low font-label text-label-md text-light-primary">
+                        {(expense.categories?.name || 'U').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-label text-label-lg text-light-on-surface">
+                          {(expense.description || 'No description').replace(/^\[Demo Bank\]\s*/i, '')}
+                        </p>
+                        <p className="mt-0.5 truncate font-body text-xs text-light-on-surface-variant">
+                          {formatDate(expense.expense_date)} · {expense.categories?.name || 'Uncategorized'}
+                          {bankName ? ` · ${bankName}` : ''}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-headline text-title-md tabular-nums text-light-on-surface">
+                        {formatCurrency(Number((expense as any).amount_base ?? expense.amount))}
+                      </span>
+                    </Link>
+                  )
+                })}
+              </div>
+
+              <div className="hidden w-full overflow-x-auto lg:block">
               <table className="w-full border-collapse text-left">
                 <thead>
                   <tr className="border-b border-light-outline-variant bg-light-surface-container-low">
@@ -502,11 +534,12 @@ export default function DashboardPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </div>
 
-        <div className="flex flex-col gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-gutter-lg lg:col-span-4">
+        <div className="flex flex-col gap-gutter-md rounded-2xl bg-light-surface-container-lowest p-4 sm:p-gutter-lg lg:col-span-4">
           <div>
             <h2 className="font-headline text-headline-sm text-light-on-surface">Quick actions</h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">Jump to common tasks</p>

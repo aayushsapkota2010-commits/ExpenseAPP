@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from './ui/button'
+import { isNativeApp } from '../../lib/native/platform'
 
 function showTopAlert(title: string, description: string) {
   window.dispatchEvent(new CustomEvent('app-alert', { detail: { title, description } }))
@@ -33,7 +34,11 @@ export class ErrorBoundary extends Component<Props, State> {
 
   handleReset = () => {
     this.setState({ hasError: false, error: null })
-    window.location.href = '/'
+    if (isNativeApp()) {
+      window.location.hash = '#/'
+    } else {
+      window.location.href = '/'
+    }
   }
 
   render() {

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
+import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { App as CapApp } from '@capacitor/app'
 import { useAuth } from '../../app/providers'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
 import { cn } from '../../shared/components/ui/button'
 import { CommandPalette } from '../../shared/components/CommandPalette'
+import { MobileBottomSheet } from '../../shared/components/MobileBottomSheet'
+import { isNativeApp } from '../../lib/native/platform'
 
 type NavItem = { href: string; icon: string; label: string }
 
@@ -55,8 +58,9 @@ function Symbol({ name, className, filled }: { name: string; className?: string;
 export default function Layout() {
   const { user, signOut, isConfigured, loading } = useAuth()
   const location = useLocation()
-  const [mobileOpen, setMobileOpen] = useState(false)
+  const navigate = useNavigate()
   const [moreOpen, setMoreOpen] = useState(false)
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true)
   const navRef = useRef<HTMLDivElement>(null)
 
@@ -71,7 +75,13 @@ export default function Layout() {
   })
 
   const moreNavItems = profile?.is_admin ? [...dropdownNavItems, adminNavItem] : dropdownNavItems
-  const allNavItems = [...primaryNavItems, ...moreNavItems]
+  const mobileMoreItems: NavItem[] = [
+    coreNavItems[2],
+    coreNavItems[4],
+    ...secondaryNavItems,
+    ...(profile?.is_admin ? [adminNavItem] : []),
+    { href: '/settings', icon: 'settings', label: 'Settings' },
+  ]
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true)
@@ -91,7 +101,6 @@ export default function Layout() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setMoreOpen(false)
-        setMobileOpen(false)
       }
     }
     document.addEventListener('mousedown', onPointerDown)
@@ -101,6 +110,28 @@ export default function Layout() {
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [])
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [location.pathname])
+
+  useEffect(() => {
+    if (!isNativeApp()) return
+    const handle = CapApp.addListener('backButton', ({ canGoBack }) => {
+      if (mobileMoreOpen) {
+        setMobileMoreOpen(false)
+        return
+      }
+      if (location.pathname !== '/' && canGoBack) {
+        navigate(-1)
+      } else {
+        void CapApp.minimizeApp()
+      }
+    })
+    return () => {
+      void handle.then((h) => h.remove())
+    }
+  }, [location.pathname, mobileMoreOpen, navigate])
 
   if (!isConfigured) {
     return (
@@ -142,8 +173,14 @@ export default function Layout() {
   const fullName = (user.user_metadata?.full_name as string | undefined)?.trim()
   const displayName = fullName || email.split('@')[0] || 'User'
 
+  const tabItemClass = (active: boolean) =>
+    cn(
+      'flex h-full flex-col items-center justify-center gap-0.5 font-label text-[11px] leading-tight transition-colors duration-state-change ease-state-change',
+      active ? 'text-light-primary' : 'text-light-on-surface-variant'
+    )
+
   return (
-    <div className="flex min-h-screen flex-col bg-light-surface text-light-on-surface">
+    <div className="flex min-h-screen min-h-[100dvh] flex-col bg-light-surface text-light-on-surface">
       <CommandPalette />
       {!isOnline && (
         <div className="bg-light-error-container px-4 py-2 text-center font-label text-label-md text-light-on-error-container">
@@ -151,9 +188,9 @@ export default function Layout() {
         </div>
       )}
 
-      <header className="sticky top-0 z-30 border-b border-light-outline-variant bg-light-surface-container-lowest/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 border-b border-light-outline-variant bg-light-surface-container-lowest/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm">
         <div className={cn('flex h-16 items-center justify-between gap-10', pageContainerClass)}>
-          <NavLink to="/" className="flex shrink-0 items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded">
+          <NavLink to="/" className="flex shrink-0 items-center gap-2.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
             <span className="flex h-8 w-8 items-center justify-center rounded bg-light-primary text-light-on-primary">
               <Symbol name="account_balance_wallet" className="text-[18px]" />
             </span>
@@ -220,60 +257,32 @@ export default function Layout() {
             </div>
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setMobileOpen((open) => !open)}
-            aria-label="Toggle menu"
-            aria-expanded={mobileOpen}
-            className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded text-light-on-surface-variant transition-colors hover:bg-light-surface-container-low hover:text-light-on-surface lg:hidden"
-          >
-            <Symbol name={mobileOpen ? 'close' : 'menu'} className="text-[22px]" />
-          </button>
-        </div>
-
-        {mobileOpen && (
-          <div className="border-t border-light-outline-variant bg-light-surface-container-lowest lg:hidden">
-            <nav aria-label="Mobile navigation" className={cn('grid gap-1 py-3', pageContainerClass)}>
-              {allNavItems.map((item) => (
-                <NavLink
-                  key={item.href}
-                  to={item.href}
-                  end={item.href === '/'}
-                  onClick={() => setMobileOpen(false)}
-                  className={navLinkClass}
-                >
-                  <Symbol name={item.icon} />
-                  <span className="font-label text-label-lg">{item.label}</span>
-                </NavLink>
-              ))}
-              <NavLink
-                to="/settings"
-                onClick={() => setMobileOpen(false)}
-                className={navLinkClass}
-              >
-                <Symbol name="settings" />
-                <span className="font-label text-label-lg">Settings</span>
-              </NavLink>
-              <button
-                type="button"
-                onClick={() => { setMobileOpen(false); void signOut() }}
-                className="mt-1 flex cursor-pointer items-center gap-2 rounded px-2.5 py-2 text-light-error transition-colors duration-state-change hover:bg-light-surface-container-low"
-              >
-                <Symbol name="logout" />
-                <span className="font-label text-label-lg">Sign out</span>
-              </button>
-            </nav>
+          <div className="flex shrink-0 items-center gap-2 lg:hidden">
+            <NavLink
+              to="/expenses/new"
+              aria-label="Add expense"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-light-secondary-container/60 text-light-primary transition-colors active:bg-light-secondary-container"
+            >
+              <Symbol name="add" className="text-[24px]" />
+            </NavLink>
+            <NavLink
+              to="/settings"
+              aria-label="Account settings"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-light-primary font-label text-label-lg text-light-on-primary"
+            >
+              {displayName.charAt(0).toUpperCase()}
+            </NavLink>
           </div>
-        )}
+        </div>
       </header>
 
-      <main className="min-w-0 flex-1">
+      <main className="min-w-0 flex-1 pb-24 lg:pb-0">
         <div className={cn('flex flex-col gap-4 py-5', contentContainerClass)}>
           <Outlet />
         </div>
       </main>
 
-      <footer className="mt-auto border-t border-light-outline-variant bg-light-surface-container-lowest">
+      <footer className="mt-auto hidden border-t border-light-outline-variant bg-light-surface-container-lowest lg:block">
         <div className={cn('flex flex-wrap items-center justify-between gap-4 py-3', pageContainerClass)}>
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-light-primary text-light-on-primary">
@@ -304,6 +313,112 @@ export default function Layout() {
           </div>
         </div>
       </footer>
+
+      <nav
+        aria-label="Mobile tab bar"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-light-outline-variant bg-light-surface-container-lowest/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm lg:hidden"
+      >
+        <div className="grid h-16 grid-cols-5 items-stretch px-1">
+          <NavLink to="/" end className={({ isActive }) => tabItemClass(isActive)}>
+            {({ isActive }) => (
+              <>
+                <span className={cn('flex h-7 w-14 items-center justify-center rounded-full', isActive && 'bg-light-secondary-container')}>
+                  <Symbol name="home" className="text-[22px]" filled={isActive} />
+                </span>
+                <span>Home</span>
+              </>
+            )}
+          </NavLink>
+
+          <NavLink to="/expenses" className={({ isActive }) => tabItemClass(isActive)}>
+            {({ isActive }) => (
+              <>
+                <span className={cn('flex h-7 w-14 items-center justify-center rounded-full', isActive && 'bg-light-secondary-container')}>
+                  <Symbol name="receipt_long" className="text-[22px]" filled={isActive} />
+                </span>
+                <span>Expenses</span>
+              </>
+            )}
+          </NavLink>
+
+          <NavLink
+            to="/expenses/new"
+            aria-label="Add expense"
+            className="flex h-full flex-col items-center justify-center gap-0.5 font-label text-[11px] leading-tight text-light-primary"
+          >
+            <span className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-light-primary text-light-on-primary shadow-md shadow-light-primary/25">
+              <Symbol name="add" className="text-[26px]" />
+            </span>
+            <span className="font-medium">Add</span>
+          </NavLink>
+
+          <NavLink to="/budgets" className={({ isActive }) => tabItemClass(isActive)}>
+            {({ isActive }) => (
+              <>
+                <span className={cn('flex h-7 w-14 items-center justify-center rounded-full', isActive && 'bg-light-secondary-container')}>
+                  <Symbol name="track_changes" className="text-[22px]" filled={isActive} />
+                </span>
+                <span>Budgets</span>
+              </>
+            )}
+          </NavLink>
+
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen(true)}
+            aria-expanded={mobileMoreOpen}
+            aria-haspopup="dialog"
+            className={cn(tabItemClass(false), 'cursor-pointer border-0 bg-transparent focus-visible:outline-none')}
+          >
+            <span className="flex h-7 w-14 items-center justify-center rounded-full">
+              <Symbol name="menu" className="text-[22px]" />
+            </span>
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
+
+      <MobileBottomSheet
+        open={mobileMoreOpen}
+        onOpenChange={setMobileMoreOpen}
+        title="Menu"
+        description={`${displayName} · ${email}`}
+      >
+        <div className="grid grid-cols-2 gap-2">
+          {mobileMoreItems.map((item) => {
+            const active = location.pathname === item.href || (item.href !== '/' && location.pathname.startsWith(`${item.href}/`))
+            return (
+              <NavLink
+                key={item.href}
+                to={item.href}
+                onClick={() => setMobileMoreOpen(false)}
+                className={cn(
+                  'flex items-center gap-2.5 rounded-xl border p-3 font-label text-label-lg transition-colors',
+                  active
+                    ? 'border-light-outline-variant/40 bg-light-secondary-container text-light-on-secondary-container'
+                    : 'border-light-outline-variant/50 bg-light-surface-container-low/50 text-light-on-surface hover:bg-light-surface-container-low'
+                )}
+              >
+                <Symbol name={item.icon} className={cn('text-[20px]', active ? 'text-light-primary' : 'text-light-on-surface-variant')} />
+                <span className="truncate">{item.label}</span>
+              </NavLink>
+            )
+          })}
+        </div>
+        <div className="mt-3 border-t border-light-outline-variant pt-3">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMoreOpen(false)
+              void signOut()
+            }}
+            className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 font-label text-label-lg text-light-error transition-colors hover:bg-light-error-container/40"
+          >
+            <Symbol name="logout" className="text-[20px]" />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </MobileBottomSheet>
     </div>
   )
 }

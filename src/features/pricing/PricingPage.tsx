@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { useAuth } from '../../app/providers'
 import { usePlan } from '../../shared/hooks/usePlan'
 import { formatProPricePeriod, openBillingPortal, startCheckout } from '../../lib/billing/plan'
+import { openExternalUrl } from '../../lib/native/platform'
 
 const freeFeatures = [
   '1 household',
@@ -134,7 +135,7 @@ export default function PricingPage() {
     setLoading('checkout')
     try {
       const url = await startCheckout()
-      window.location.href = url
+      await openExternalUrl(url)
     } catch (e: any) {
       toast.error(e?.message || 'Could not start checkout')
     } finally {
@@ -146,7 +147,7 @@ export default function PricingPage() {
     setLoading('portal')
     try {
       const url = await openBillingPortal()
-      window.location.href = url
+      await openExternalUrl(url)
     } catch (e: any) {
       toast.error(e?.message || 'Could not open billing portal')
     } finally {

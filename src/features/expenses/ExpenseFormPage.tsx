@@ -12,8 +12,9 @@ import { Input } from '../../shared/components/ui/input'
 import { Label } from '../../shared/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../shared/components/ui/select'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../shared/components/ui/card'
-import { Plus, Sparkles } from 'lucide-react'
+import { Plus, Sparkles, Camera as CameraIcon, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { isNativeApp, pickReceiptFromCamera } from '../../lib/native/platform'
 import { suggestCategory } from '../../shared/utils/aiExpenseParser'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
 import { syncBankTransactionToExpense } from '../../lib/banking/sync'
@@ -295,10 +296,21 @@ export default function ExpenseFormPage() {
     }
   }
 
+  const handleCameraCapture = async () => {
+    try {
+      const file = await pickReceiptFromCamera()
+      if (!file) return
+      setReceiptFile(file)
+      void scanReceipt(file)
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not open camera')
+    }
+  }
+
   const pageLoading = authLoading || householdLoading || dataLoading
 
   return (
-    <div className="max-w-2xl mx-auto p-4">
+    <div className="mx-auto max-w-2xl px-0 pb-28 pt-0 sm:px-4 lg:p-4">
       {pageLoading ? (
         <Card>
           <CardHeader>
@@ -313,15 +325,15 @@ export default function ExpenseFormPage() {
           <h3 className="text-lg font-medium text-foreground mb-2">No household</h3>
           <p className="text-muted-foreground mb-6">Create a household first to add expenses</p>
           <Button asChild>
-            <a href="/household">Create Household</a>
+            <Link to="/household">Create Household</Link>
           </Button>
         </div>
       ) : (
-        <Card>
-          <CardHeader>
+        <Card className="rounded-none border-x-0 shadow-none sm:rounded-xl sm:border-x lg:shadow-sm">
+          <CardHeader className="px-4 pb-3 pt-4 sm:p-6">
             <CardTitle>{id ? 'Edit Expense' : 'Add New Expense'}</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4 pb-6 pt-0 sm:px-6 lg:p-6 lg:pt-0">
             {noCategories ? (
               <div className="text-center py-12">
                 <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mx-auto mb-4">
@@ -330,7 +342,7 @@ export default function ExpenseFormPage() {
                 <h3 className="text-lg font-medium text-foreground mb-2">No categories yet</h3>
                 <p className="text-muted-foreground mb-6">Create categories first in the Categories page</p>
                 <Button variant="outline" asChild>
-                  <a href="/categories">Create Categories</a>
+                  <Link to="/categories">Create Categories</Link>
                 </Button>
               </div>
             ) : (
@@ -345,7 +357,7 @@ export default function ExpenseFormPage() {
                   <div className="space-y-2">
                     <Label>Bank account</Label>
                     <Select value={selectedBankId} onValueChange={(val: string) => setValue('bank_account_id', val, { shouldValidate: true })}>
-                      <SelectTrigger>
+                      <SelectTrigger className="h-12 text-base sm:h-10 sm:text-sm">
                         <SelectValue placeholder="Select bank account" />
                       </SelectTrigger>
                       <SelectContent>
@@ -364,11 +376,28 @@ export default function ExpenseFormPage() {
                     <p className="text-xs text-slate-500">This expense will be recorded in the selected account's transaction history and deducted from its balance.</p>
                   </div>
                 )}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2">
+                  <div className="space-y-2 md:order-2">
+                    <Label className="text-base font-semibold md:text-sm">Amount</Label>
+                    <div className="flex items-center gap-3">
+                      <Input
+                        {...register('amount')}
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        className={`h-14 flex-1 text-2xl font-semibold tabular-nums md:h-10 md:text-sm ${errors.amount ? 'border-destructive' : ''}`}
+                      />
+                      <span className="shrink-0 font-label text-label-lg text-muted-foreground">{currency}</span>
+                    </div>
+                    {errors.amount && <p className="text-sm text-destructive">{errors.amount.message}</p>}
+                  </div>
+
+                  <div className="space-y-2 md:order-1">
                     <Label>Category</Label>
                     <Select value={selectedCategoryId} onValueChange={(val: string) => setValue('category_id', val)}>
-                      <SelectTrigger>
+                      <SelectTrigger className="h-12 text-base sm:h-10 sm:text-sm">
                         <SelectValue placeholder="Select category" />
                       </SelectTrigger>
                       <SelectContent>
@@ -389,24 +418,13 @@ export default function ExpenseFormPage() {
                       </button>
                     )}
                   </div>
-
-                  <div className="space-y-2">
-                    <Label>Amount</Label>
-                    <Input
-                      {...register('amount')}
-                      type="number"
-                      placeholder="0.00"
-                      className={errors.amount ? 'border-destructive' : ''}
-                    />
-                    {errors.amount && <p className="text-sm text-destructive">{errors.amount.message}</p>}
-                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2">
                   <div className="space-y-2">
                     <Label>Currency</Label>
                     <Select value={currency} onValueChange={(val: string) => setValue('currency_code', val)}>
-                      <SelectTrigger>
+                      <SelectTrigger className="h-12 text-base sm:h-10 sm:text-sm">
                         <SelectValue placeholder={currency} />
                       </SelectTrigger>
                       <SelectContent>
@@ -421,7 +439,7 @@ export default function ExpenseFormPage() {
 
                   <div className="space-y-2">
                     <Label>Date</Label>
-                    <Input {...register('expense_date')} type="date" />
+                    <Input {...register('expense_date')} type="date" className="h-12 text-base sm:h-10 sm:text-sm" />
                   </div>
                 </div>
 
@@ -430,33 +448,61 @@ export default function ExpenseFormPage() {
                   <Input
                     {...register('description')}
                     placeholder="e.g. Grocery shopping"
+                    className="h-12 text-base sm:h-10 sm:text-sm"
                   />
                 </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="receipt">Receipt (optional)</Label>
+                  {isNativeApp() && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isScanning}
+                      onClick={() => void handleCameraCapture()}
+                      className="h-12 w-full justify-center gap-2 text-base sm:h-10 sm:w-auto sm:text-sm"
+                    >
+                      <CameraIcon className="h-4 w-4" aria-hidden="true" />
+                      {isScanning ? 'Scanning receipt...' : 'Take receipt photo'}
+                    </Button>
+                  )}
                   <Input
                     id="receipt"
                     type="file"
                     accept="image/*,.pdf"
                     onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                    className="h-12 text-base sm:h-10 sm:text-sm"
                   />
                   {receiptFile && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={isScanning}
-                      onClick={() => scanReceipt(receiptFile)}
-                    >
-                      {isScanning ? 'Scanning receipt...' : 'Scan receipt with AI'}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs text-foreground">
+                        <span className="max-w-[200px] truncate">{receiptFile.name}</span>
+                        <button
+                          type="button"
+                          aria-label="Remove selected receipt"
+                          onClick={() => setReceiptFile(null)}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-muted-foreground/20"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isScanning}
+                        onClick={() => scanReceipt(receiptFile)}
+                      >
+                        {isScanning ? 'Scanning receipt...' : 'Scan receipt with AI'}
+                      </Button>
+                    </div>
                   )}
                   <p className="text-xs text-muted-foreground">
                     Uploads to Supabase Storage. AI scan fills amount, merchant, date, and currency from receipt images.
                   </p>
                 </div>
 
-                <CardFooter className="gap-2">
+                <CardFooter className="hidden gap-2 lg:flex">
                   <Button type="submit" className="w-full" disabled={loading || bankAccounts.length === 0}>
                     {loading ? 'Saving...' : id ? 'Update Expense' : 'Add Expense'}
                   </Button>
@@ -464,6 +510,24 @@ export default function ExpenseFormPage() {
                     Cancel
                   </Button>
                 </CardFooter>
+
+                <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex items-center justify-between gap-3 border-t border-light-outline-variant bg-light-surface-container-lowest/95 px-4 py-3 backdrop-blur-sm lg:hidden">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 flex-1"
+                    onClick={() => navigate('/expenses')}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="h-11 flex-[2]"
+                    disabled={loading || bankAccounts.length === 0}
+                  >
+                    {loading ? 'Saving...' : id ? 'Update Expense' : 'Add Expense'}
+                  </Button>
+                </div>
               </form>
             )}
           </CardContent>

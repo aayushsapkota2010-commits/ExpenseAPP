@@ -1,4 +1,5 @@
 ﻿import { supabase } from '../supabase/client'
+import { getWebBaseUrl, isNativeApp } from '../native/platform'
 
 export type PlanInfo = {
   plan: 'free' | 'pro'
@@ -103,9 +104,16 @@ export function formatProPricePeriod(price: ProPriceInfo | null): string {
   return count === 1 ? `/${unit}` : `/${count} ${unit}s`
 }
 
+function billingReturnBody(): { siteUrl?: string } {
+  if (isNativeApp() && import.meta.env.VITE_PUBLIC_WEB_URL) {
+    return { siteUrl: getWebBaseUrl() }
+  }
+  return {}
+}
+
 export async function startCheckout(priceId?: string): Promise<string> {
   const { data, error } = await supabase.functions.invoke('create-checkout-session', {
-    body: { priceId },
+    body: { priceId, ...billingReturnBody() },
   })
   if (error) await readFunctionError(error, 'Could not start checkout')
   const url = (data as any)?.url
@@ -114,7 +122,9 @@ export async function startCheckout(priceId?: string): Promise<string> {
 }
 
 export async function openBillingPortal(): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('create-portal-session', { body: {} })
+  const { data, error } = await supabase.functions.invoke('create-portal-session', {
+    body: { ...billingReturnBody() },
+  })
   if (error) await readFunctionError(error, 'Could not open billing portal')
   const url = (data as any)?.url
   if (!url) throw new Error('Portal URL missing')

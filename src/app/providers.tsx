@@ -1,9 +1,17 @@
 import type { Session, User } from '@supabase/supabase-js'
 import type { ReactNode } from 'react'
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import { App as CapApp } from '@capacitor/app'
+import { Browser } from '@capacitor/browser'
 import { toast } from 'sonner'
 import { supabase } from '../lib/supabase/client'
+import {
+  AUTH_CALLBACK_URL,
+  RESET_CALLBACK_URL,
+  closeExternalBrowser,
+  isNativeApp,
+} from '../lib/native/platform'
 
 interface AuthContextType {
   user: User | null
@@ -24,6 +32,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
   const [isConfigured, setIsConfigured] = useState(false)
+  const handledDeepLinks = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     const checkConfig = () => {
@@ -34,6 +43,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     checkConfig()
 
     const clearOAuthCallbackParams = (includeCode: boolean) => {
+      if (isNativeApp()) return
       const url = new URL(window.location.href)
       const search = new URLSearchParams(url.search)
       const hash = new URLSearchParams(url.hash.replace(/^#/, ''))
@@ -82,17 +92,108 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return () => subscription.unsubscribe()
   }, [])
 
+  useEffect(() => {
+    if (!isNativeApp()) return
+
+    const handleDeepLink = async (rawUrl: string) => {
+      if (!rawUrl || handledDeepLinks.current.has(rawUrl)) return
+      handledDeepLinks.current.add(rawUrl)
+      try {
+        const url = new URL(rawUrl)
+        if (!url.protocol.startsWith('com.expensemanager.app')) return
+      } catch {
+        return
+      }
+
+      const url = new URL(rawUrl)
+      const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''))
+      const isReset =
+        url.host === 'reset-password' ||
+        url.pathname.includes('reset-password') ||
+        hashParams.get('type') === 'recovery' ||
+        url.searchParams.get('type') === 'recovery'
+
+      const oauthError = url.searchParams.get('error') || hashParams.get('error')
+      const errorDescription =
+        url.searchParams.get('error_description') || hashParams.get('error_description')
+      if (oauthError || errorDescription) {
+        await closeExternalBrowser()
+        toast.error('Sign-in failed', {
+          description: decodeURIComponent(errorDescription || oauthError || 'Authentication was cancelled.').slice(0, 300),
+        })
+        return
+      }
+
+      const code = url.searchParams.get('code')
+      const accessToken = url.searchParams.get('access_token') || hashParams.get('access_token')
+      const refreshToken = url.searchParams.get('refresh_token') || hashParams.get('refresh_token')
+
+      try {
+        if (code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code)
+          if (error) throw error
+        } else if (accessToken && refreshToken) {
+          const { error } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          })
+          if (error) throw error
+        } else {
+          return
+        }
+
+        await closeExternalBrowser()
+        window.location.hash = isReset ? '#/reset-password' : '#/'
+      } catch (err) {
+        toast.error('Could not complete sign-in', {
+          description: (err instanceof Error ? err.message : 'Authentication failed.').slice(0, 300),
+        })
+      }
+    }
+
+    const urlHandles = [
+      CapApp.addListener('appUrlOpen', (event) => {
+        void handleDeepLink(event.url)
+      }),
+      CapApp.getLaunchUrl().then((launch) => {
+        if (launch?.url) void handleDeepLink(launch.url)
+      }),
+      CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          void supabase.auth.startAutoRefresh()
+          void queryClient.invalidateQueries({ queryKey: ['my-plan'] })
+          void queryClient.invalidateQueries({ queryKey: ['my-usage'] })
+        } else {
+          void supabase.auth.stopAutoRefresh()
+        }
+      }),
+    ]
+
+    return () => {
+      for (const entry of urlHandles) {
+        if (entry instanceof Promise) {
+          void entry.then((handle) => {
+            if (handle && typeof handle.remove === 'function') void handle.remove()
+          })
+        }
+      }
+      void supabase.auth.startAutoRefresh()
+    }
+  }, [])
+
   const signIn = async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
   }
 
   const signInWithGoogle = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
+    const native = isNativeApp()
+    const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/`,
+        redirectTo: native ? AUTH_CALLBACK_URL : `${window.location.origin}/`,
         queryParams: { prompt: 'select_account' },
+        skipBrowserRedirect: native,
       },
     })
     if (error) {
@@ -101,10 +202,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       }
       throw error
     }
+    if (native && data?.url) {
+      await Browser.open({ url: data.url })
+    }
   }
 
   const signUp = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signUp({ email, password })
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: isNativeApp() ? { emailRedirectTo: AUTH_CALLBACK_URL } : undefined,
+    })
     if (error) throw error
   }
 
@@ -116,7 +224,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }
 
   const resetPassword = async (email: string) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email)
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      email,
+      isNativeApp() ? { redirectTo: RESET_CALLBACK_URL } : undefined,
+    )
     if (error) throw error
   }
 

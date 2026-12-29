@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
 import { Bell, Bot, Check, CheckCircle2, Eraser, Lightbulb, Send, Sparkles, Target, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
@@ -539,7 +540,7 @@ export default function AIInsightsPage() {
         </div>
         <h3 className="font-headline text-headline-sm text-light-on-surface">No household yet</h3>
         <p className="mt-gutter-xs mb-gutter-lg font-body text-body-md text-light-on-surface-variant">Create a household first to view AI insights</p>
-        <a href="/household" className="inline-flex items-center justify-center rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container">Create Household</a>
+        <Link to="/household" className="inline-flex items-center justify-center rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container">Create Household</Link>
       </div>
     )
   }

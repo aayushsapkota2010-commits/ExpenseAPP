@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
 import { useAuth } from '../../app/providers'
@@ -14,6 +15,7 @@ import {
 import { Bell, Copy, Lock, Sparkles, User, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { formatProPricePeriod, openBillingPortal, startCheckout } from '../../lib/billing/plan'
+import { getWebBaseUrl, openExternalUrl } from '../../lib/native/platform'
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -130,7 +132,7 @@ export default function SettingsPage() {
     },
   })
 
-  const referralLink = referral?.referral_code ? `${window.location.origin}/register?ref=${referral.referral_code}` : ''
+  const referralLink = referral?.referral_code ? `${getWebBaseUrl()}/register?ref=${referral.referral_code}` : ''
 
   const currentTab = tabs.some((t) => t.id === activeTab) ? activeTab : 'profile'
 
@@ -160,9 +162,13 @@ export default function SettingsPage() {
       </div>
 
       {/* Two-Column Settings Layout */}
-      <div className="grid grid-cols-1 items-start gap-gutter-xl lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-gutter-md lg:grid-cols-12 lg:gap-gutter-xl">
         {/* Left Section Nav (Tabs) */}
-        <aside aria-label="Settings sections" role="tablist" className="flex flex-col gap-1 lg:sticky lg:top-24 lg:col-span-3">
+        <aside
+          aria-label="Settings sections"
+          role="tablist"
+          className="flex flex-row gap-2 overflow-x-auto pb-1 lg:sticky lg:top-24 lg:col-span-3 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0"
+        >
           {tabs.map((tab) => {
             const Icon = tab.icon
             const isActive = tab.id === currentTab
@@ -173,7 +179,7 @@ export default function SettingsPage() {
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-left font-label text-label-lg transition-colors duration-150 ${
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-left font-label text-label-lg transition-colors duration-150 lg:w-full lg:py-2 ${
                   isActive
                     ? 'border-light-outline-variant/40 bg-light-surface-container-lowest text-light-on-surface'
                     : 'border-transparent text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'
@@ -187,9 +193,9 @@ export default function SettingsPage() {
         </aside>
 
         {/* Right Settings Panel */}
-        <div className="flex flex-col gap-gutter-lg lg:col-span-9">
+        <div className="flex min-w-0 flex-col gap-gutter-lg lg:col-span-9">
           {currentTab === 'profile' && (
-            <section aria-label="Profile settings" className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
+            <section aria-label="Profile settings" className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-4 sm:p-gutter-lg">
               <div className="border-b border-light-outline-variant/25 pb-gutter-sm">
                 <h2 className="font-headline text-headline-sm text-light-on-surface">Profile</h2>
                 <p className="font-body text-body-sm text-light-on-surface-variant">Your account details and display identity.</p>
@@ -235,7 +241,7 @@ export default function SettingsPage() {
           )}
 
           {currentTab === 'currency' && household && (
-            <section aria-label="Household currency settings" className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
+            <section aria-label="Household currency settings" className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-4 sm:p-gutter-lg">
               <div className="border-b border-light-outline-variant/25 pb-gutter-sm">
                 <h2 className="font-headline text-headline-sm text-light-on-surface">Household Currency</h2>
                 <p className="font-body text-body-sm text-light-on-surface-variant">Default currency for {household.name}</p>
@@ -270,7 +276,7 @@ export default function SettingsPage() {
           )}
 
           {currentTab === 'billing' && (
-            <section aria-label="Plan and billing" className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
+            <section aria-label="Plan and billing" className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-4 sm:p-gutter-lg">
               <div className="border-b border-light-outline-variant/25 pb-gutter-sm">
                 <h2 className="font-headline text-headline-sm text-light-on-surface">Plan & Billing</h2>
                 <p className="font-body text-body-sm text-light-on-surface-variant">Your subscription, usage, and referral link.</p>
@@ -315,7 +321,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     disabled={billingLoading !== null}
-                    onClick={async () => { setBillingLoading('portal'); try { window.location.href = await openBillingPortal() } catch (e: any) { toast.error(e?.message || 'Could not open billing portal') } finally { setBillingLoading(null) } }}
+                    onClick={async () => { setBillingLoading('portal'); try { await openExternalUrl(await openBillingPortal()) } catch (e: any) { toast.error(e?.message || 'Could not open billing portal') } finally { setBillingLoading(null) } }}
                     className={pillSecondary}
                   >
                     {billingLoading === 'portal' ? 'Opening…' : 'Manage billing'}
@@ -324,7 +330,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     disabled={billingLoading !== null}
-                    onClick={async () => { setBillingLoading('checkout'); try { window.location.href = await startCheckout() } catch (e: any) { toast.error(e?.message || 'Could not start checkout') } finally { setBillingLoading(null) } }}
+                    onClick={async () => { setBillingLoading('checkout'); try { await openExternalUrl(await startCheckout()) } catch (e: any) { toast.error(e?.message || 'Could not start checkout') } finally { setBillingLoading(null) } }}
                     className={pillPrimary}
                   >
                     {billingLoading === 'checkout'
@@ -334,7 +340,7 @@ export default function SettingsPage() {
                         : 'Upgrade to Pro'}
                   </button>
                 )}
-                <a href="/pricing" className={pillSecondary}>View pricing</a>
+                <Link to="/pricing" className={pillSecondary}>View pricing</Link>
               </div>
 
               <div className="border-t border-light-outline-variant/25 pt-gutter-md">
@@ -399,7 +405,7 @@ export default function SettingsPage() {
           )}
 
           {currentTab === 'security' && (
-            <section aria-label="Security settings" className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-gutter-lg">
+            <section aria-label="Security settings" className="flex flex-col gap-gutter-md rounded-2xl border border-light-outline-variant/40 bg-light-surface-container-lowest p-4 sm:p-gutter-lg">
               <div className="border-b border-light-outline-variant/25 pb-gutter-sm">
                 <h2 className="font-headline text-headline-sm text-light-on-surface">Security</h2>
                 <p className="font-body text-body-sm text-light-on-surface-variant">Update your password</p>

@@ -19,8 +19,13 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
+    const body = (await req.json().catch(() => ({}))) as { siteUrl?: unknown };
+    const requestedSiteUrl =
+      typeof body.siteUrl === "string" && /^https:\/\/[^/\s]+/i.test(body.siteUrl)
+        ? body.siteUrl.replace(/\/+$/, "")
+        : "";
     const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
-    const siteUrl = Deno.env.get("SITE_URL") || req.headers.get("origin") || "http://localhost:5173";
+    const siteUrl = (Deno.env.get("SITE_URL") || requestedSiteUrl || req.headers.get("origin") || "http://localhost:5173").replace(/\/+$/, "");
     if (!stripeKey) throw new Error("STRIPE_SECRET_KEY is not configured");
 
     const authHeader = req.headers.get("Authorization") || "";

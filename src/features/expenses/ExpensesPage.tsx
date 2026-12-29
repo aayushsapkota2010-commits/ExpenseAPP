@@ -14,11 +14,14 @@ import {
   X,
   Sparkles,
   Upload,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { formatCurrency } from '../../shared/utils/currency'
 import { formatDate } from '../../shared/utils/date'
 import BankAccountLabel from '../../shared/components/BankAccountLabel'
+import { MobileBottomSheet } from '../../shared/components/MobileBottomSheet'
+import { cn } from '../../shared/components/ui/button'
 import { formatMaskedAccountNumber } from '../../shared/utils/bankAccounts'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { parseNaturalLanguageExpense } from '../../shared/utils/aiExpenseParser'
@@ -52,7 +55,7 @@ const iconBtnClass =
   'inline-flex h-8 w-8 items-center justify-center rounded-full text-light-on-surface-variant transition-colors duration-150'
 
 const pagerBtnClass =
-  'inline-flex items-center gap-1 rounded-full bg-light-surface-container-low px-3 py-1.5 font-label text-label-md text-light-on-surface transition-colors duration-150 hover:bg-light-surface-container-high disabled:cursor-not-allowed disabled:opacity-50'
+  'inline-flex items-center gap-1 rounded-full bg-light-surface-container-low px-3 py-2 sm:py-1.5 font-label text-label-md text-light-on-surface transition-colors duration-150 hover:bg-light-surface-container-high disabled:cursor-not-allowed disabled:opacity-50'
 
 export default function ExpensesPage() {
   const { user } = useAuth()
@@ -68,6 +71,7 @@ export default function ExpensesPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0])
   const [aiInput, setAiInput] = useState('')
+  const [filtersOpen, setFiltersOpen] = useState(false)
 
   const { data: householdCategories = [] } = useQuery({
     queryKey: ['categories', householdId],
@@ -267,6 +271,14 @@ export default function ExpensesPage() {
   const paginated = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
   const hasActiveFilters = Boolean(search || categoryFilter !== 'all' || accountFilter !== 'all' || dateFrom || dateTo || minAmount || maxAmount)
+  const activeFilterCount = [
+    categoryFilter !== 'all',
+    accountFilter !== 'all',
+    Boolean(dateFrom),
+    Boolean(dateTo),
+    Boolean(minAmount),
+    Boolean(maxAmount),
+  ].filter(Boolean).length
 
   const clearFilters = () => {
     setSearch('')
@@ -430,10 +442,95 @@ export default function ExpensesPage() {
       </section>
       )}
 
+      {/* Mobile filter bar + category chips */}
+      <div className="flex flex-col gap-gutter-sm lg:hidden">
+        <div className="relative flex items-center">
+          <Search
+            className="pointer-events-none absolute left-3.5 h-[18px] w-[18px] text-light-on-surface-variant"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            placeholder="Search expenses..."
+            aria-label="Search expenses"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setPage(1)
+            }}
+            className={`${inputClass} h-11 pl-10`}
+          />
+        </div>
+
+        <div className="flex items-center gap-gutter-sm">
+          <button
+            type="button"
+            onClick={() => setFiltersOpen(true)}
+            className="inline-flex h-11 items-center gap-2 rounded-full border border-light-outline-variant/60 bg-light-surface-container-lowest px-4 font-label text-label-lg text-light-on-surface transition-colors active:bg-light-surface-container-low"
+          >
+            <SlidersHorizontal className="h-4 w-4 text-light-primary" aria-hidden="true" />
+            <span>Filters</span>
+            {activeFilterCount > 0 && (
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-light-primary px-1.5 font-label text-[11px] text-light-on-primary">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="ml-auto inline-flex h-10 items-center gap-1 rounded-full px-3 font-label text-label-md text-light-primary active:bg-light-surface-container-low"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              Clear
+            </button>
+          )}
+        </div>
+
+        {categories.length > 0 && (
+          <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Filter by category">
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('all')
+                setPage(1)
+              }}
+              className={cn(
+                'h-9 shrink-0 rounded-full px-3.5 font-label text-label-md transition-colors',
+                categoryFilter === 'all'
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant'
+              )}
+            >
+              All categories
+            </button>
+            {categories.map(([id, name]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setCategoryFilter(categoryFilter === id ? 'all' : id)
+                  setPage(1)
+                }}
+                className={cn(
+                  'h-9 shrink-0 rounded-full px-3.5 font-label text-label-md transition-colors',
+                  categoryFilter === id
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface-container-low text-light-on-surface-variant'
+                )}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Filter strip */}
       <section
         aria-label="Filter expenses"
-        className="grid grid-cols-1 items-center gap-gutter-md sm:grid-cols-2 lg:grid-cols-12"
+        className="hidden grid-cols-1 items-center gap-gutter-md sm:grid-cols-2 lg:grid lg:grid-cols-12"
       >
         <div className="relative flex items-center lg:col-span-4">
           <Search
@@ -526,7 +623,7 @@ export default function ExpensesPage() {
         </div>
       </section>
 
-      <section aria-label="Filter by bank account" className="flex flex-wrap items-center justify-between gap-gutter-sm">
+      <section aria-label="Filter by bank account" className="hidden lg:flex flex-wrap items-center justify-between gap-gutter-sm">
         <div className="flex flex-wrap items-center gap-gutter-sm">
           <label htmlFor="accountFilter" className="font-label text-label-md text-light-on-surface-variant">
             Paid from
@@ -562,9 +659,94 @@ export default function ExpensesPage() {
         )}
       </section>
 
+      {/* Mobile expense cards */}
+      <div className="flex flex-col gap-gutter-sm lg:hidden" aria-label="Expenses list">
+        {paginated.map((expense: any) => {
+          const categoryName = expense.categories?.name || 'Uncategorized'
+          const account = accountForExpense(expense)
+          const paidFromLabel = expense.bank_transaction_id || expense.source === 'demo_bank'
+            ? account?.bank_name || 'Bank account'
+            : 'Manual · no bank debit'
+          return (
+            <article
+              key={expense.id}
+              className="flex items-center gap-3 rounded-2xl bg-light-surface-container-lowest p-3.5"
+            >
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-light-secondary-container/60 font-headline text-title-md text-light-on-secondary-container">
+                {categoryName.charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-label text-label-lg text-light-on-surface">
+                  {(expense.description || 'No description').replace(/^\[Demo Bank\]\s*/i, '')}
+                </p>
+                <p className="mt-0.5 truncate font-body text-body-sm text-light-on-surface-variant">
+                  {formatDate(expense.expense_date)} · {categoryName}
+                </p>
+                <p className="mt-0.5 truncate font-body text-xs text-light-on-surface-variant/90">
+                  {paidFromLabel}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                <span className="font-headline text-title-md tabular-nums text-light-on-surface">
+                  {formatCurrency(Number(expense.amount_base ?? expense.amount))}
+                </span>
+                {isViewingShared ? (
+                  <span className="font-label text-label-md text-light-on-surface-variant">View only</span>
+                ) : (
+                  <div className="flex items-center gap-1">
+                    <Link
+                      to={`/expenses/${expense.id}/edit`}
+                      aria-label={`Edit ${expense.description || 'expense'}`}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-full text-light-on-surface-variant active:bg-light-surface-container-high"
+                    >
+                      <Pencil className="h-[18px] w-[18px]" aria-hidden="true" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm('Delete this expense? Linked bank balance will be recalculated.')) {
+                          deleteMutation.mutate(expense)
+                        }
+                      }}
+                      aria-label={`Delete ${expense.description || 'expense'}`}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-full text-light-on-surface-variant active:bg-light-error-container active:text-light-on-error-container"
+                    >
+                      <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </article>
+          )
+        })}
+
+        {filtered.length === 0 && (
+          <div className="flex flex-col items-center justify-center rounded-2xl bg-light-surface-container-lowest px-gutter-lg py-12 text-center">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-light-surface-container-low text-light-on-surface-variant">
+              <Receipt className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <p className="font-label text-label-lg text-light-on-surface">
+              {hasActiveFilters ? 'No matching expenses' : 'No expenses yet'}
+            </p>
+            <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+              {hasActiveFilters ? 'Try adjusting your filters.' : 'Add your first expense to get started.'}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className={`${secondaryBtnClass} mt-4 h-11`}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Expenses table */}
       <section aria-label="Expenses list" className="flex flex-col">
-        <div className="w-full overflow-x-auto rounded-2xl bg-light-surface-container-lowest">
+        <div className="hidden w-full overflow-x-auto rounded-2xl bg-light-surface-container-lowest lg:block">
           <table className="w-full border-collapse text-left">
             <thead>
                 <tr className="border-b border-light-outline-variant bg-light-surface-container-low">
@@ -686,7 +868,7 @@ export default function ExpensesPage() {
                   value={pageSize}
                   onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
                   aria-label="Rows per page"
-                  className="rounded-full border border-light-outline-variant/50 bg-light-surface-container-low px-2 py-1 font-label text-label-md text-light-on-surface"
+                  className="rounded-full border border-light-outline-variant/50 bg-light-surface-container-low px-2 py-2 font-label text-label-md text-light-on-surface sm:py-1"
                 >
                   {PAGE_SIZES.map((size) => (
                     <option key={size} value={size}>{size}</option>
@@ -718,6 +900,152 @@ export default function ExpensesPage() {
           </div>
         )}
       </section>
+
+      <MobileBottomSheet
+        open={filtersOpen}
+        onOpenChange={setFiltersOpen}
+        title="Filter expenses"
+        description="Narrow expenses by category, bank account, date range, or amount."
+        footer={
+          <div className="flex items-center gap-gutter-sm">
+            <button
+              type="button"
+              onClick={clearFilters}
+              className={`${secondaryBtnClass} h-11 flex-1 px-4`}
+            >
+              Clear all
+            </button>
+            <button
+              type="button"
+              onClick={() => setFiltersOpen(false)}
+              className={`${primaryBtnClass} h-11 flex-1 px-4`}
+            >
+              Show {filtered.length} {filtered.length === 1 ? 'expense' : 'expenses'}
+            </button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="mobileCategoryFilter" className="font-label text-label-md text-light-on-surface-variant">
+              Category
+            </label>
+            <select
+              id="mobileCategoryFilter"
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value)
+                setPage(1)
+              }}
+              className={`${inputClass} h-12`}
+            >
+              <option value="all">All categories</option>
+              {categories.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="mobileAccountFilter" className="font-label text-label-md text-light-on-surface-variant">
+              Paid from
+            </label>
+            <select
+              id="mobileAccountFilter"
+              value={accountFilter}
+              onChange={(e) => {
+                setAccountFilter(e.target.value)
+                setPage(1)
+              }}
+              className={`${inputClass} h-12`}
+            >
+              <option value="all">All bank accounts</option>
+              <option value="manual">Manual · no bank debit</option>
+              {bankAccounts.map((account: any) => (
+                <option key={account.id} value={account.id}>
+                  {account.display_name} · {account.bank_name} · {formatMaskedAccountNumber(account.account_number_masked)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="mobileDateFrom" className="font-label text-label-md text-light-on-surface-variant">
+                From date
+              </label>
+              <input
+                id="mobileDateFrom"
+                type="date"
+                value={dateFrom}
+                onChange={(e) => {
+                  setDateFrom(e.target.value)
+                  setPage(1)
+                }}
+                className={`${inputClass} h-12`}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="mobileDateTo" className="font-label text-label-md text-light-on-surface-variant">
+                To date
+              </label>
+              <input
+                id="mobileDateTo"
+                type="date"
+                value={dateTo}
+                onChange={(e) => {
+                  setDateTo(e.target.value)
+                  setPage(1)
+                }}
+                className={`${inputClass} h-12`}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="mobileMinAmount" className="font-label text-label-md text-light-on-surface-variant">
+                Min amount
+              </label>
+              <input
+                id="mobileMinAmount"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                placeholder="0"
+                value={minAmount}
+                onChange={(e) => {
+                  setMinAmount(e.target.value)
+                  setPage(1)
+                }}
+                className={`${inputClass} h-12`}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="mobileMaxAmount" className="font-label text-label-md text-light-on-surface-variant">
+                Max amount
+              </label>
+              <input
+                id="mobileMaxAmount"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                placeholder="Any"
+                value={maxAmount}
+                onChange={(e) => {
+                  setMaxAmount(e.target.value)
+                  setPage(1)
+                }}
+                className={`${inputClass} h-12`}
+              />
+            </div>
+          </div>
+        </div>
+      </MobileBottomSheet>
     </div>
   )
 }

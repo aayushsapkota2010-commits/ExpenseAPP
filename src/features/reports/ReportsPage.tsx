@@ -7,6 +7,7 @@ import { PieChart, Pie, Cell, AreaChart, Area, CartesianGrid, ResponsiveContaine
 import { formatCurrency } from '../../shared/utils/currency'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { toast } from 'sonner'
+import { arrayBufferToBase64, isNativeApp, shareExportFile } from '../../lib/native/platform'
 
 const COLORS = ['#0F766E', '#006C49', '#6CF8BB', '#A6F2D1', '#6F7973', '#B45309', '#823F3A']
 
@@ -139,7 +140,7 @@ export default function ReportsPage() {
 
   const maxMonthly = Math.max(...monthly.map((m) => m.expenses), 0)
 
-  const exportToCSV = () => {
+  const exportToCSV = async () => {
     const headers = ['Date', 'Category', 'Amount', 'Currency']
     const rows = filteredExpenses.map((e: any) => [
       e.expense_date || '',
@@ -148,6 +149,16 @@ export default function ReportsPage() {
       currency,
     ])
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
+    if (isNativeApp()) {
+      try {
+        await shareExportFile({ filename: `expenses-report-${currentMonthKey}.csv`, data: csv })
+      } catch (error: any) {
+        if (!/cancel/i.test(error?.message || '')) {
+          toast.error(error?.message || 'Could not share CSV export')
+        }
+      }
+      return
+    }
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -262,7 +273,22 @@ export default function ReportsPage() {
       y += 13
     })
 
-    doc.save(`expenses-report-${generated}.pdf`)
+    const pdfFilename = `expenses-report-${generated}.pdf`
+    if (isNativeApp()) {
+      try {
+        await shareExportFile({
+          filename: pdfFilename,
+          data: arrayBufferToBase64(doc.output('arraybuffer')),
+          base64: true,
+        })
+      } catch (error: any) {
+        if (!/cancel/i.test(error?.message || '')) {
+          toast.error(error?.message || 'Could not share PDF export')
+        }
+      }
+      return
+    }
+    doc.save(pdfFilename)
   }
 
   return (
