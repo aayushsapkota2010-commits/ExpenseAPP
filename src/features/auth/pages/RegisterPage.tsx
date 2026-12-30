@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { useForm } from 'react-hook-form'
+import { useForm, type Resolver } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAuth } from '../../../app/providers'
 import { supabase } from '../../../lib/supabase/client'
+import { isNativeApp } from '../../../lib/native/platform'
+import NativeRegisterView, { type NativeRegisterFormValues } from '../../native/views/NativeRegisterView'
 import { AlertCircle, ArrowRight, LoaderCircle, Lock, Mail, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 
-const schema = z
+const webSchema = z
   .object({
     email: z.string().email('Invalid email address'),
     password: z.string().min(6, 'Password must be at least 6 characters'),
@@ -18,6 +20,17 @@ const schema = z
     message: "Passwords don't match",
     path: ['confirmPassword'],
   })
+
+const nativeSchema = z.object({
+  fullName: z.string().trim().min(1, 'Enter your full name'),
+  email: z.string().email('Invalid email address'),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
+  acceptTerms: z.literal(true, {
+    message: 'Please accept the Terms and Privacy Policy',
+  }),
+})
+
+type RegisterFormValues = NativeRegisterFormValues
 
 const features = ['Shared households', 'Budgets with early warnings', 'Recurring bills tracked']
 
@@ -32,20 +45,21 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const isNative = isNativeApp()
 
   const {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<z.infer<typeof schema>>({
-    resolver: zodResolver(schema),
+  } = useForm<RegisterFormValues>({
+    resolver: zodResolver(isNative ? nativeSchema : webSchema) as Resolver<RegisterFormValues>,
   })
 
-  const onSubmit = async (data: z.infer<typeof schema>) => {
+  const onSubmit = async (data: RegisterFormValues) => {
     setLoading(true)
     setErrorMessage(null)
     try {
-      await signUp(data.email, data.password)
+      await signUp(data.email, data.password, isNative ? data.fullName : undefined)
       // If a session exists now (email confirm disabled), record the referral.
       if (referralCode) {
         try {
@@ -82,6 +96,22 @@ export default function RegisterPage() {
       toast.error(msg)
       setGoogleLoading(false)
     }
+  }
+
+  if (isNative) {
+    return (
+      <NativeRegisterView
+        register={register}
+        handleSubmit={handleSubmit}
+        errors={errors}
+        onSubmit={onSubmit}
+        loading={loading}
+        googleLoading={googleLoading}
+        errorMessage={errorMessage}
+        referralCode={referralCode}
+        onGoogleSignIn={handleGoogleSignIn}
+      />
+    )
   }
 
   return (

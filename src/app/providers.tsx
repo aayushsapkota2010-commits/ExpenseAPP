@@ -18,7 +18,7 @@ interface AuthContextType {
   isConfigured: boolean
   signIn: (email: string, password: string) => Promise<void>
   signInWithGoogle: () => Promise<void>
-  signUp: (email: string, password: string) => Promise<void>
+  signUp: (email: string, password: string, fullName?: string) => Promise<void>
   signOut: () => Promise<void>
   resetPassword: (email: string) => Promise<void>
 }
@@ -197,11 +197,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }
 
-  const signUp = async (email: string, password: string) => {
+  const signUp = async (email: string, password: string, fullName?: string) => {
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: isNativeApp() ? { emailRedirectTo: AUTH_CALLBACK_URL } : undefined,
+      options: {
+        ...(fullName?.trim() ? { data: { full_name: fullName.trim() } } : {}),
+        ...(isNativeApp() ? { emailRedirectTo: AUTH_CALLBACK_URL } : {}),
+      },
     })
     if (error) throw error
   }
