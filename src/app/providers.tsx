@@ -3,13 +3,11 @@ import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { App as CapApp } from '@capacitor/app'
-import { Browser } from '@capacitor/browser'
 import { toast } from 'sonner'
 import { supabase } from '../lib/supabase/client'
 import {
   AUTH_CALLBACK_URL,
   RESET_CALLBACK_URL,
-  closeExternalBrowser,
   isNativeApp,
 } from '../lib/native/platform'
 
@@ -43,7 +41,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     checkConfig()
 
     const clearOAuthCallbackParams = (includeCode: boolean) => {
-      if (isNativeApp()) return
       const url = new URL(window.location.href)
       const search = new URLSearchParams(url.search)
       const hash = new URLSearchParams(url.hash.replace(/^#/, ''))
@@ -117,7 +114,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const errorDescription =
         url.searchParams.get('error_description') || hashParams.get('error_description')
       if (oauthError || errorDescription) {
-        await closeExternalBrowser()
         toast.error('Sign-in failed', {
           description: decodeURIComponent(errorDescription || oauthError || 'Authentication was cancelled.').slice(0, 300),
         })
@@ -142,7 +138,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           return
         }
 
-        await closeExternalBrowser()
         window.location.hash = isReset ? '#/reset-password' : '#/'
       } catch (err) {
         toast.error('Could not complete sign-in', {
@@ -187,13 +182,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }
 
   const signInWithGoogle = async () => {
-    const native = isNativeApp()
-    const { data, error } = await supabase.auth.signInWithOAuth({
+    const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: native ? AUTH_CALLBACK_URL : `${window.location.origin}/`,
+        redirectTo: `${window.location.origin}/`,
         queryParams: { prompt: 'select_account' },
-        skipBrowserRedirect: native,
       },
     })
     if (error) {
@@ -201,9 +194,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         throw new Error('Google sign-in is not enabled yet. Enable the Google provider in Supabase Dashboard → Authentication → Providers.')
       }
       throw error
-    }
-    if (native && data?.url) {
-      await Browser.open({ url: data.url })
     }
   }
 

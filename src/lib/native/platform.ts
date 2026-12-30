@@ -1,6 +1,5 @@
 import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
-import { Browser } from '@capacitor/browser'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { Camera, EncodingType } from '@capacitor/camera'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
@@ -64,20 +63,7 @@ export async function configureNativeChrome(): Promise<void> {
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
-  if (isNativeApp()) {
-    await Browser.open({ url })
-    return
-  }
-  window.location.href = url
-}
-
-export async function closeExternalBrowser(): Promise<void> {
-  if (!isNativeApp()) return
-  try {
-    await Browser.close()
-  } catch {
-    // Browser may not be open.
-  }
+  window.location.assign(url)
 }
 
 export async function pickReceiptFromCamera(): Promise<File | null> {

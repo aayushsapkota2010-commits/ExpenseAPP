@@ -12,7 +12,7 @@ if (!supabaseUrl || !supabaseAnonKey) {
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     flowType: 'pkce',
-    detectSessionInUrl: !isNativeApp(),
+    detectSessionInUrl: true,
     persistSession: true,
     autoRefreshToken: true,
     ...(isNativeApp() ? { storage: nativeAuthStorage } : {}),
