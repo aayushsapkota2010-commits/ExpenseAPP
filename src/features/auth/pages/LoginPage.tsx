@@ -4,6 +4,8 @@ import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAuth } from '../../../app/providers'
+import { isNativeApp } from '../../../lib/native/platform'
+import NativeLoginView from '../../native/views/NativeLoginView'
 import { AlertCircle, ArrowRight, LoaderCircle, Lock, Mail, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -22,6 +24,8 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const isNative = isNativeApp()
 
   useEffect(() => {
     if (!authLoading && user) navigate('/', { replace: true })
@@ -63,15 +67,16 @@ export default function LoginPage() {
 
   const onSubmit = async (data: z.infer<typeof schema>) => {
     setLoading(true)
+    setErrorMessage(null)
     try {
       await signIn(data.email, data.password)
       navigate('/')
     } catch (error: any) {
-      if (error.message?.includes('Email not confirmed')) {
-        toast.error('Please confirm your email first. Check your inbox for a confirmation link.')
-      } else {
-        toast.error(error.message || 'Login failed')
-      }
+      const msg = error.message?.includes('Email not confirmed')
+        ? 'Please confirm your email first. Check your inbox for a confirmation link.'
+        : error.message || 'Login failed'
+      setErrorMessage(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -79,12 +84,30 @@ export default function LoginPage() {
 
   const handleGoogleSignIn = async () => {
     setGoogleLoading(true)
+    setErrorMessage(null)
     try {
       await signInWithGoogle()
     } catch (error: any) {
-      toast.error(error?.message || 'Could not start Google sign-in')
+      const msg = error?.message || 'Could not start Google sign-in'
+      setErrorMessage(msg)
+      toast.error(msg)
       setGoogleLoading(false)
     }
+  }
+
+  if (isNative) {
+    return (
+      <NativeLoginView
+        register={register}
+        handleSubmit={handleSubmit}
+        errors={errors}
+        onSubmit={onSubmit}
+        loading={loading}
+        googleLoading={googleLoading}
+        errorMessage={errorMessage}
+        onGoogleSignIn={handleGoogleSignIn}
+      />
+    )
   }
 
   return (
