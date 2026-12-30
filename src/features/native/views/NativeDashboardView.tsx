@@ -80,7 +80,8 @@ export default function NativeDashboardView({
       <div className="nat-stack">
         <NatSkeleton className="h-7 w-56" />
         <NatSkeleton className="h-56 w-full" style={{ borderRadius: 16 }} />
-        <div className="nat-grid-2">
+        <div className="grid grid-cols-3 gap-3">
+          <NatSkeleton className="h-24" />
           <NatSkeleton className="h-24" />
           <NatSkeleton className="h-24" />
         </div>
@@ -100,8 +101,15 @@ export default function NativeDashboardView({
     ? recent.filter((expense) => Number((expense as any).amount_base ?? expense.amount) > burnPace * 3)
     : []
   const burnNote = spikes.length > 0
-    ? ` · ${formatNumber(spikes.length)} spike${spikes.length > 1 ? 's' : ''} flagged on ${spikes[0].categories?.name || spikes[0].description || 'an expense'}`
-    : ' this month'
+    ? ` ${formatNumber(spikes.length)} unusual spike${spikes.length > 1 ? 's' : ''} flagged on ${spikes[0].categories?.name || spikes[0].description || 'an expense'}.`
+    : ' this month.'
+
+  const sourceCount = new Set(
+    recent.map((expense) => {
+      const { sourceLabel } = expenseSourceLabel(expense, accountByTransaction)
+      return sourceLabel || (expense.source === 'manual' ? 'Manual' : expense.source || 'Other')
+    }),
+  ).size
 
   const steps = [
     { done: Boolean(stats?.hasHousehold), label: 'Create Household', to: '/household' },
@@ -110,12 +118,17 @@ export default function NativeDashboardView({
   ]
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-end justify-between gap-2">
-        <h1 className="font-['Space_Grotesk',sans-serif] font-semibold text-[22px] leading-[28px] tracking-[-0.25px] text-[var(--nat-text)]">
-          {greeting}, {displayName}
-        </h1>
-        <span className="font-['Space_Mono',monospace] text-[13px] leading-[18px] text-[var(--nat-muted)] shrink-0">
+    <div className="flex flex-col gap-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-['Space_Grotesk',sans-serif] font-semibold text-[28px] leading-[34px] tracking-[-0.5px] text-[var(--nat-text)] text-balance">
+            {greeting}, {displayName}
+          </h1>
+          <p className="text-[14px] leading-[20px] text-[var(--nat-muted)] mt-1">
+            Track your spending, linked bank balances, and monthly burn pace in one place.
+          </p>
+        </div>
+        <span className="font-['Space_Mono',monospace] text-[13px] leading-[18px] text-[var(--nat-muted)] shrink-0 pt-1">
           {todayLabel}
         </span>
       </div>
@@ -147,34 +160,34 @@ export default function NativeDashboardView({
 
       <section
         aria-label="Primary balance and burn rate"
-        className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-4 flex flex-col gap-3.5"
+        className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-5 flex flex-col gap-4"
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-muted)]">
-            Linked bank balance
-          </span>
-          {bankBalance > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--nat-surface-soft)] border border-[var(--nat-border)] px-2.5 py-0.5 font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--nat-primary)]" aria-hidden="true" />
-              <span>{linkedBankName || 'Linked'}</span>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-muted)]">
+              Bank balance across linked accounts
             </span>
-          )}
-        </div>
-        <div>
+            {linkedBankName && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--nat-surface-soft)] px-2.5 py-0.5 font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--nat-primary)]" aria-hidden="true" />
+                <span>{linkedBankName} synced</span>
+              </span>
+            )}
+          </div>
           <p className="font-['Space_Grotesk',sans-serif] font-bold text-[36px] leading-[42px] tracking-[-0.75px] text-[var(--nat-text)] tabular-nums">
             {formatCurrency(bankBalance, currency)}
           </p>
-          <p className="text-[13px] leading-[18px] text-[var(--nat-muted)] mt-1">
-            Burn pace {formatCurrency(burnPace, currency)}/day{burnNote}
+          <p className="text-[14px] leading-[20px] text-[var(--nat-muted)]">
+            Current burn pace is {formatCurrency(burnPace, currency)}/day with{burnNote}
           </p>
         </div>
 
-        <div className="bg-[var(--nat-surface-soft)] rounded-[12px] p-3 flex flex-col gap-2">
+        <div className="bg-[var(--nat-surface-soft)] rounded-[12px] p-4 flex flex-col gap-3">
           {topBudget ? (
             <>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-muted)]">
-                  {topBudget.name} budget
+                  {topBudget.name} budget utilization
                 </span>
                 <span
                   className="font-['Space_Mono',monospace] text-[13px] leading-[18px] text-[var(--nat-on-warning-container)] tabular-nums"
@@ -200,7 +213,7 @@ export default function NativeDashboardView({
                   to="/ai-insights"
                   className="inline-flex items-center gap-1 font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-primary)]"
                 >
-                  <span>AI forecast</span>
+                  <span>View AI forecast</span>
                   <NatSymbol name="arrow_forward" size={15} />
                 </Link>
               </div>
@@ -220,75 +233,95 @@ export default function NativeDashboardView({
         </div>
       </section>
 
-      <section aria-label="Key spending metrics" className="grid grid-cols-2 gap-3">
-        <article className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-3.5 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-muted)]">
-              Total spent
-            </h2>
-            <span className="w-7 h-7 rounded-full bg-[var(--nat-surface-soft)] flex items-center justify-center text-[var(--nat-primary)]">
+      <section aria-label="Key spending metrics" className="grid grid-cols-3 gap-3">
+        <article className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-3 flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-1">
+            <h2 className="font-semibold text-[11px] leading-[14px] tracking-[0.2px] text-[var(--nat-muted)]">Total spent</h2>
+            <span className="w-7 h-7 rounded-full bg-[var(--nat-surface-soft)] flex items-center justify-center text-[var(--nat-primary)] shrink-0">
               <NatSymbol name="payments" size={16} />
             </span>
           </div>
           <div>
-            <p className="font-['Space_Grotesk',sans-serif] font-semibold text-[22px] leading-[28px] tracking-[-0.25px] text-[var(--nat-text)] tabular-nums">
+            <p className="font-['Space_Grotesk',sans-serif] font-semibold text-[18px] leading-[24px] tracking-[-0.1px] text-[var(--nat-text)] tabular-nums break-words">
               {formatCurrency(stats?.total_amount || 0, currency)}
             </p>
-            <p className="text-[13px] leading-[18px] text-[var(--nat-muted)] mt-0.5">All time</p>
+            <p className="text-[11px] leading-[14px] text-[var(--nat-muted)] mt-1">All time tracked</p>
           </div>
         </article>
 
         <article
           aria-label={`This month spending in ${monthLabel}`}
-          className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-3.5 flex flex-col justify-between gap-2"
+          className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-3 flex flex-col justify-between gap-2 min-w-0"
         >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-muted)]">
-              This month
-            </h2>
-            <span className="w-7 h-7 rounded-full bg-[var(--nat-surface-soft)] flex items-center justify-center text-[var(--nat-primary)]">
+          <div className="flex items-center justify-between gap-1">
+            <h2 className="font-semibold text-[11px] leading-[14px] tracking-[0.2px] text-[var(--nat-muted)]">This month</h2>
+            <span className="w-7 h-7 rounded-full bg-[var(--nat-surface-soft)] flex items-center justify-center text-[var(--nat-primary)] shrink-0">
               <NatSymbol name="calendar_today" size={16} />
             </span>
           </div>
           <div>
-            <p className="font-['Space_Grotesk',sans-serif] font-semibold text-[22px] leading-[28px] tracking-[-0.25px] text-[var(--nat-text)] tabular-nums">
+            <p className="font-['Space_Grotesk',sans-serif] font-semibold text-[18px] leading-[24px] tracking-[-0.1px] text-[var(--nat-text)] tabular-nums break-words">
               {formatCurrency(stats?.monthly_amount || 0, currency)}
             </p>
-            <p className="text-[13px] leading-[18px] text-[var(--nat-muted)] mt-0.5">
-              {formatNumber(stats?.monthly_count || 0)} expenses
+            <p className="text-[11px] leading-[14px] text-[var(--nat-muted)] mt-1">
+              {formatNumber(stats?.monthly_count || 0)} expenses in {monthLabel}
+            </p>
+          </div>
+        </article>
+
+        <article className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-3 flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-1">
+            <h2 className="font-semibold text-[11px] leading-[14px] tracking-[0.2px] text-[var(--nat-muted)]">Transactions</h2>
+            <span className="w-7 h-7 rounded-full bg-[var(--nat-warning-soft)] flex items-center justify-center text-[var(--nat-on-warning-container)] shrink-0">
+              <NatSymbol name="monitoring" size={16} />
+            </span>
+          </div>
+          <div>
+            <p className="font-['Space_Grotesk',sans-serif] font-semibold text-[18px] leading-[24px] tracking-[-0.1px] text-[var(--nat-text)] tabular-nums">
+              {formatNumber(stats?.total_expenses || 0)}
+            </p>
+            <p className="text-[11px] leading-[14px] text-[var(--nat-muted)] mt-1">
+              Tracked across {formatNumber(sourceCount)} source{sourceCount === 1 ? '' : 's'}
             </p>
           </div>
         </article>
       </section>
 
-      <section aria-label="Quick actions" className="flex flex-col gap-2.5">
-        <h2 className="font-semibold text-[16px] leading-[22px] text-[var(--nat-text)]">Quick actions</h2>
+      <section aria-label="Quick actions" className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-4 flex flex-col gap-3">
+        <div>
+          <h2 className="font-['Space_Grotesk',sans-serif] font-semibold text-[18px] leading-[24px] tracking-[-0.1px] text-[var(--nat-text)]">Quick actions</h2>
+          <p className="text-[13px] leading-[18px] text-[var(--nat-muted)]">Jump to common tasks</p>
+        </div>
         <div className="grid grid-cols-3 gap-2.5">
           <Link
             to="/expenses/new"
-            className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-3 flex flex-col items-center text-center gap-1.5 hover:bg-[var(--nat-surface-soft)] transition-colors duration-state-change"
+            className="bg-[var(--nat-surface-soft)] rounded-[12px] p-3 flex flex-col items-center text-center gap-2 hover:bg-[var(--nat-surface-alt)] transition-colors duration-state-change"
           >
             <span className="w-9 h-9 rounded-full bg-[var(--nat-primary)] text-[var(--nat-on-primary)] flex items-center justify-center">
               <NatSymbol name="add" size={18} />
             </span>
-            <span className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]">
-              Add Expense
-            </span>
+            <div>
+              <p className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]">Add expense</p>
+              <p className="text-[11px] leading-[14px] text-[var(--nat-muted)] mt-0.5">Log manually or via AI</p>
+            </div>
           </Link>
           <Link
             to="/budgets"
-            className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-3 flex flex-col items-center text-center gap-1.5 hover:bg-[var(--nat-surface-soft)] transition-colors duration-state-change"
+            className="bg-[var(--nat-surface-soft)] rounded-[12px] p-3 flex flex-col items-center text-center gap-2 hover:bg-[var(--nat-surface-alt)] transition-colors duration-state-change"
           >
             <span className="w-9 h-9 rounded-full bg-[var(--nat-warning-soft)] text-[var(--nat-on-warning-container)] flex items-center justify-center">
               <NatSymbol name="track_changes" size={18} />
             </span>
-            <span className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]">
-              Budgets
-            </span>
+            <div>
+              <p className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]">Budgets</p>
+              <p className="text-[11px] leading-[14px] text-[var(--nat-muted)] mt-0.5">
+                {topBudget ? `${utilizationPct}% used` : 'Set a limit'}
+              </p>
+            </div>
           </Link>
           <Link
             to="/reports"
-            className="bg-[var(--nat-surface)] border border-[var(--nat-border)] rounded-[16px] p-3 flex flex-col items-center text-center gap-1.5 hover:bg-[var(--nat-surface-soft)] transition-colors duration-state-change"
+            className="bg-[var(--nat-surface-soft)] rounded-[12px] p-3 flex flex-col items-center text-center gap-2 hover:bg-[var(--nat-surface-alt)] transition-colors duration-state-change"
           >
             <span
               className="w-9 h-9 rounded-full text-[var(--nat-on-secondary-container)] flex items-center justify-center"
@@ -296,9 +329,10 @@ export default function NativeDashboardView({
             >
               <NatSymbol name="bar_chart" size={18} />
             </span>
-            <span className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]">
-              Reports
-            </span>
+            <div>
+              <p className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]">Reports</p>
+              <p className="text-[11px] leading-[14px] text-[var(--nat-muted)] mt-0.5">Spending trends</p>
+            </div>
           </Link>
         </div>
       </section>

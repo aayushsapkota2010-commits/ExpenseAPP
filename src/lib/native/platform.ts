@@ -12,7 +12,15 @@ export const AUTH_CALLBACK_URL = `${APP_SCHEME}://auth-callback`
 export const RESET_CALLBACK_URL = `${APP_SCHEME}://reset-password`
 
 export function isNativeApp(): boolean {
-  return Capacitor.isNativePlatform()
+  if (Capacitor.isNativePlatform()) return true
+  const platform = Capacitor.getPlatform()
+  if (platform === 'android' || platform === 'ios') return true
+  if (typeof window !== 'undefined') {
+    const proto = window.location?.protocol || ''
+    if (proto === 'capacitor:' || proto === 'file:' || proto === 'ionic:') return true
+    if ((window as any).Capacitor?.isNativePlatform?.()) return true
+  }
+  return false
 }
 
 export function getWebBaseUrl(): string {
