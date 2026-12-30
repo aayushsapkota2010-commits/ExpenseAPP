@@ -133,9 +133,9 @@ export default function DashboardPage() {
     queryFn: () => demoBankProvider.listTransactions(userId!),
   })
 
-  const bankBalance = (bankAccounts as any[])
-    .filter((account) => account.bank_name !== 'UPI Imports')
-    .reduce((sum, account) => sum + Number(account.current_balance || 0), 0)
+  const visibleBankAccounts = (bankAccounts as any[]).filter((account) => account.bank_name !== 'UPI Imports')
+  const bankBalance = visibleBankAccounts.reduce((sum, account) => sum + Number(account.current_balance || 0), 0)
+  const linkedBankName = visibleBankAccounts[0]?.bank_name || null
 
   const accountById = new Map((bankAccounts as any[]).map((account) => [account.id, account]))
   const accountByTransaction = new Map<string, any>()
@@ -227,6 +227,7 @@ export default function DashboardPage() {
           isLoading={isLoading}
           stats={stats}
           bankBalance={bankBalance}
+          linkedBankName={linkedBankName}
           currency={household?.currency_code || dominantCurrency(recentList) || 'INR'}
           greeting={greeting}
           todayLabel={todayLabel}

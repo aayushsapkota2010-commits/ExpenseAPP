@@ -31,14 +31,14 @@ export function NativeBottomNav({
 
   const tabClass = (active: boolean) =>
     active
-      ? 'flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[16px] bg-[#F1F4F0] text-[#0F766E] transition-colors'
-      : 'flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[16px] text-[#3F4944] hover:text-[#181C1A] transition-colors'
+      ? 'flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[16px] bg-[var(--nat-surface-soft)] text-[var(--nat-primary)] transition-colors duration-state-change'
+      : 'flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[16px] text-[var(--nat-muted)] hover:text-[var(--nat-text)] transition-colors duration-state-change'
 
   return (
     <>
       <nav
-        aria-label="Native tab bar"
-        className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-sm border-t border-[rgba(190,201,194,0.4)] px-2 pt-1.5 grid grid-cols-5 gap-1"
+        aria-label="Mobile navigation"
+        className="sticky bottom-0 z-20 bg-[var(--nat-surface)] border-t border-[var(--nat-border)] px-2 pt-1.5 grid grid-cols-5 gap-1"
         style={{ paddingBottom: 'max(6px, var(--nat-safe-bottom))' }}
       >
         <NavLink to="/" end onClick={tap} className={({ isActive }) => tabClass(isActive)}>
