@@ -18,7 +18,7 @@ export function NatSymbol({
       style={{
         fontSize: `${size}px`,
         lineHeight: 1,
-        fontVariationSettings: filled ? "'FILL' 1" : undefined,
+        fontVariationSettings: filled ? "'FILL' 1" : "'FILL' 0",
       }}
       aria-hidden="true"
     >

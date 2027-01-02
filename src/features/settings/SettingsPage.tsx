@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+﻿import { lazy, Suspense, useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
@@ -15,7 +15,9 @@ import {
 import { Bell, Copy, Lock, Sparkles, User, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { formatProPricePeriod, openBillingPortal, startCheckout } from '../../lib/billing/plan'
-import { getWebBaseUrl, openExternalUrl } from '../../lib/native/platform'
+import { getWebBaseUrl, openExternalUrl, isNativeApp } from '../../lib/native/platform'
+
+const NativeSettingsView = lazy(() => import('../native/views/NativeSettingsView'))
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -26,7 +28,7 @@ const inputClass =
   'w-full rounded-xl border border-light-outline-variant/60 bg-light-surface-container-low px-3.5 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 transition-colors duration-150 focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-1 focus:ring-light-primary'
 
 export default function SettingsPage() {
-  const { user } = useAuth()
+  const { user, signOut } = useAuth()
   const { household, householdId } = useHousehold()
   const { plan, usage, proPrice } = usePlan()
   const queryClient = useQueryClient()
@@ -142,6 +144,55 @@ export default function SettingsPage() {
     { key: 'weeklySummary' as const, label: 'Weekly spending summary', desc: 'Receive a weekly digest of household expenses' },
     { key: 'billRenewals' as const, label: 'Bill renewal reminders', desc: 'Email a reminder up to 7 days before a bill or subscription renews' },
   ]
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="nat-stack"><div className="nat-skeleton h-44" /></div>}>
+        <NativeSettingsView
+          activeTab={currentTab}
+          onTabChange={setActiveTab}
+          householdName={household?.name}
+          email={user?.email ?? ''}
+          displayName={(user?.user_metadata?.full_name as string | undefined)?.trim() || user?.email?.split('@')[0] || 'User'}
+          fullName={fullName}
+          onFullNameChange={setFullName}
+          onSaveProfile={() => profileMutation.mutate()}
+          profileSaving={profileMutation.isPending}
+          currencyCode={currencyCode}
+          onCurrencyCodeChange={setCurrencyCode}
+          currencies={CURRENCIES}
+          onUpdateCurrency={() => currencyMutation.mutate()}
+          currencySaving={currencyMutation.isPending}
+          showCurrency={!!household}
+          prefs={prefs}
+          onTogglePref={togglePref}
+          newPassword={newPassword}
+          onNewPasswordChange={setNewPassword}
+          confirmPassword={confirmPassword}
+          onConfirmPasswordChange={setConfirmPassword}
+          onChangePassword={() => passwordMutation.mutate()}
+          passwordSaving={passwordMutation.isPending}
+          onSignOut={() => void signOut()}
+          planIsPro={plan.is_pro}
+          planStatus={plan.status}
+          planCancelAtPeriodEnd={plan.cancel_at_period_end}
+          planPeriodEnd={plan.current_period_end}
+          planMonthlyLimit={plan.monthly_expense_limit}
+          planHouseholdLimit={plan.household_limit}
+          usageExpensesThisMonth={usage.expenses_this_month}
+          usageHouseholdsOwned={usage.households_owned}
+          billingLoading={billingLoading}
+          onManageBilling={async () => { setBillingLoading('portal'); try { await openExternalUrl(await openBillingPortal()) } catch (e: any) { toast.error(e?.message || 'Could not open billing portal') } finally { setBillingLoading(null) } }}
+          onUpgrade={async () => { setBillingLoading('checkout'); try { await openExternalUrl(await startCheckout()) } catch (e: any) { toast.error(e?.message || 'Could not start checkout') } finally { setBillingLoading(null) } }}
+          proPriceLabel={proPrice?.label ?? null}
+          proPricePeriod={formatProPricePeriod(proPrice)}
+          referralLink={referralLink}
+          referralStats={referral ? { total_invited: referral.total_invited, activated_count: referral.activated_count } : null}
+          onCopyReferral={async () => { await navigator.clipboard.writeText(referralLink); toast.success('Referral link copied') }}
+        />
+      </Suspense>
+    )
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-gutter-lg">
@@ -263,7 +314,7 @@ export default function SettingsPage() {
                   >
                     {CURRENCIES.map((c) => (
                       <option key={c.code} value={c.code}>
-                        {c.code} ({c.symbol}) — {c.name}
+                        {c.code} ({c.symbol}) â€” {c.name}
                       </option>
                     ))}
                   </select>
@@ -294,7 +345,7 @@ export default function SettingsPage() {
                   <p className="mt-2 font-body text-body-sm text-light-on-surface-variant">
                     {plan.is_pro
                       ? (plan.cancel_at_period_end ? 'Cancels at period end' : 'Unlimited households, expenses, and AI features.')
-                      : '1 household · 100 expenses/month · AI locked.'}
+                      : '1 household Â· 100 expenses/month Â· AI locked.'}
                   </p>
                   {plan.current_period_end && (
                     <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
@@ -307,11 +358,11 @@ export default function SettingsPage() {
                   <p className="font-label text-label-md text-light-on-surface-variant">Usage this month</p>
                   <p className="mt-2 font-body text-body-md text-light-on-surface">
                     <span className="font-semibold">{usage.expenses_this_month}</span>
-                    <span className="text-light-on-surface-variant"> / {plan.is_pro ? '∞' : plan.monthly_expense_limit} expenses</span>
+                    <span className="text-light-on-surface-variant"> / {plan.is_pro ? 'âˆž' : plan.monthly_expense_limit} expenses</span>
                   </p>
                   <p className="mt-1 font-body text-body-md text-light-on-surface">
                     <span className="font-semibold">{usage.households_owned}</span>
-                    <span className="text-light-on-surface-variant"> / {plan.is_pro ? '∞' : plan.household_limit} households owned</span>
+                    <span className="text-light-on-surface-variant"> / {plan.is_pro ? 'âˆž' : plan.household_limit} households owned</span>
                   </p>
                 </div>
               </div>
@@ -324,7 +375,7 @@ export default function SettingsPage() {
                     onClick={async () => { setBillingLoading('portal'); try { await openExternalUrl(await openBillingPortal()) } catch (e: any) { toast.error(e?.message || 'Could not open billing portal') } finally { setBillingLoading(null) } }}
                     className={pillSecondary}
                   >
-                    {billingLoading === 'portal' ? 'Opening…' : 'Manage billing'}
+                    {billingLoading === 'portal' ? 'Openingâ€¦' : 'Manage billing'}
                   </button>
                 ) : (
                   <button
@@ -334,9 +385,9 @@ export default function SettingsPage() {
                     className={pillPrimary}
                   >
                     {billingLoading === 'checkout'
-                      ? 'Redirecting…'
+                      ? 'Redirectingâ€¦'
                       : proPrice?.label
-                        ? `Upgrade to Pro — ${proPrice.label}${formatProPricePeriod(proPrice)}`
+                        ? `Upgrade to Pro â€” ${proPrice.label}${formatProPricePeriod(proPrice)}`
                         : 'Upgrade to Pro'}
                   </button>
                 )}
@@ -346,10 +397,10 @@ export default function SettingsPage() {
               <div className="border-t border-light-outline-variant/25 pt-gutter-md">
                 <p className="font-label text-label-lg text-light-on-surface">Invite friends</p>
                 <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
-                  Share your link. When a friend signs up, it’s tracked in your referral stats.
+                  Share your link. When a friend signs up, itâ€™s tracked in your referral stats.
                 </p>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                  <input readOnly value={referralLink || 'Generating your link…'} className={`${inputClass} flex-1`} />
+                  <input readOnly value={referralLink || 'Generating your linkâ€¦'} className={`${inputClass} flex-1`} />
                   <button
                     type="button"
                     disabled={!referralLink}
@@ -362,7 +413,7 @@ export default function SettingsPage() {
                 </div>
                 {referral && (
                   <p className="mt-2 font-body text-body-sm text-light-on-surface-variant">
-                    {referral.total_invited} invited · {referral.activated_count} activated
+                    {referral.total_invited} invited Â· {referral.activated_count} activated
                   </p>
                 )}
               </div>
@@ -455,3 +506,7 @@ export default function SettingsPage() {
     </div>
   )
 }
+
+
+
+

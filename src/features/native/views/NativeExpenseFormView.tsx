@@ -1,8 +1,9 @@
 import type { FieldErrors, UseFormHandleSubmit, UseFormRegister, UseFormSetValue } from 'react-hook-form'
-import { NatBadge, NatCard, NatEmptyState, NatField, NatSkeleton, NatSymbol } from '../components'
+import { NatEmptyState, NatSkeleton, NatSymbol } from '../components'
 import { CURRENCIES } from '../../../shared/constants/currencies'
 import type { ExpenseFormData } from '../../expenses/ExpenseFormPage'
 import type { BankAccount } from '../../../lib/banking/types'
+import { getBankLogo, getUpiLogo } from '../../../shared/utils/brandLogos'
 
 export interface NativeExpenseFormProps {
   isEdit: boolean
@@ -17,6 +18,7 @@ export interface NativeExpenseFormProps {
   handleSubmit: UseFormHandleSubmit<ExpenseFormData>
   onSubmit: (data: ExpenseFormData) => void
   currency: string
+  selectedBankId: string
   selectedCategoryId: string
   aiSuggestion: { id?: string | null; name: string | null } | null
   receiptFile: File | null
@@ -26,6 +28,40 @@ export interface NativeExpenseFormProps {
   onScanReceipt: (file: File) => void
   loading: boolean
   onCancel: () => void
+}
+
+const inputClass =
+  'w-full min-h-[40px] rounded-[12px] border border-[var(--nat-border-strong)] bg-[var(--nat-surface-soft)] px-3 py-2 text-[14px] leading-[20px] text-[var(--nat-text)] outline-none focus:border-[var(--nat-primary)] focus:bg-[var(--nat-surface)] transition-colors duration-[120ms]'
+const labelClass = 'font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]'
+
+function BankBadge({ name }: { name: string }) {
+  const lower = name.toLowerCase()
+  const logo = lower.includes('paytm')
+    ? getUpiLogo('paytm')
+    : getBankLogo(name) ||
+      (lower.includes('hdfc') ? getBankLogo('HDFC Demo Bank') : null) ||
+      (lower.includes('icici') ? getBankLogo('ICICI Demo Bank') : null)
+
+  if (logo) {
+    return <img src={logo.src} alt={logo.alt} className="h-7 w-7 shrink-0 rounded-[8px] bg-white object-contain" />
+  }
+
+  const initials = name
+    ? name
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((word) => word[0])
+        .join('')
+        .toUpperCase()
+    : 'B'
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-[var(--nat-primary-soft)] font-semibold text-[11px] text-[var(--nat-primary-ink)]"
+    >
+      {initials}
+    </span>
+  )
 }
 
 export default function NativeExpenseFormView(props: NativeExpenseFormProps) {
@@ -61,158 +97,204 @@ export default function NativeExpenseFormView(props: NativeExpenseFormProps) {
     )
   }
 
+  const selectedBank = props.bankAccounts.find((a) => a.id === props.selectedBankId) || props.bankAccounts[0]
+
   return (
-    <div className="nat-stack" style={{ gap: 14 }}>
-      <form id="native-expense-form" onSubmit={props.handleSubmit(props.onSubmit)} className="nat-stack" style={{ gap: 14 }}>
+    <div className="flex flex-col gap-4">
+      <form id="native-expense-form" onSubmit={props.handleSubmit(props.onSubmit)} className="flex flex-col gap-4">
         <input type="hidden" {...props.register('category_id')} />
 
-        <NatCard tone="hero">
-          <div className="nat-row-between">
-            <span className="nat-eyebrow">Amount</span>
-            <NatBadge tone="hero">{props.currency}</NatBadge>
-          </div>
-          <div className="nat-row" style={{ marginTop: 8, gap: 8 }}>
-            <input
-              {...props.register('amount')}
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="0.01"
-              placeholder="0.00"
-              aria-label="Amount"
-              className="nat-amount"
-              style={{
-                flex: 1,
-                minWidth: 0,
-                background: 'transparent',
-                border: 0,
-                outline: 'none',
-                color: '#ffffff',
-                fontSize: 40,
-                padding: 0,
-              }}
-            />
-          </div>
-          {props.errors.amount && (
-            <p style={{ color: '#ffdad6', fontSize: 12, marginTop: 8 }}>{props.errors.amount.message}</p>
-          )}
-        </NatCard>
-
-        <section className="nat-stack" style={{ gap: 8 }}>
-          <div className="nat-row-between" style={{ padding: '0 2px' }}>
-            <span className="nat-label" style={{ margin: 0 }}>Category</span>
-            {props.aiSuggestion?.id && props.aiSuggestion.id !== props.selectedCategoryId && (
-              <button
-                type="button"
-                className="nat-section-link"
-                onClick={() => props.setValue('category_id', props.aiSuggestion!.id!, { shouldValidate: true })}
-              >
-                <NatSymbol name="auto_awesome" size={16} />
-                AI: {props.aiSuggestion.name}
-              </button>
-            )}
-          </div>
-          <div className="nat-scroll-x">
-            {props.categories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                className="nat-chip"
-                data-active={props.selectedCategoryId === cat.id}
-                onClick={() => props.setValue('category_id', cat.id, { shouldValidate: true })}
-              >
-                {cat.name}
-              </button>
-            ))}
-          </div>
-          {props.errors.category_id && (
-            <p className="nat-faint" style={{ color: 'var(--nat-danger)' }}>{props.errors.category_id.message}</p>
-          )}
-        </section>
-
-        <NatCard className="nat-stack" style={{ gap: 14 }}>
+        <section className="flex flex-col gap-2.5 rounded-[16px] border border-[var(--nat-border)] bg-[var(--nat-surface)] p-4 shadow-[var(--nat-shadow-sm)]">
+          <label htmlFor="native-bank-account" className={labelClass}>Bank account</label>
           {props.bankAccounts.length === 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <p className="nat-h3">Add a bank account before adding expenses</p>
-              <p className="nat-muted">Every expense must be linked to a bank transaction so balances stay accurate.</p>
+            <div className="flex flex-col gap-2.5">
+              <p className="nat-muted">Add a bank account before adding expenses.</p>
               <a href="#/bank-accounts" className="nat-btn" data-variant="secondary">Go to Bank Accounts</a>
             </div>
           ) : (
-            <NatField label="Bank account" error={props.errors.bank_account_id?.message} hint="Deducted from this account's balance">
-              <select {...props.register('bank_account_id')} className="nat-input">
-                <option value="">Select bank account</option>
+            <div className="relative flex items-center">
+              <span className="pointer-events-none absolute left-3 z-10 flex items-center justify-center">
+                <BankBadge name={selectedBank?.bank_name || ''} />
+              </span>
+              <select
+                id="native-bank-account"
+                {...props.register('bank_account_id')}
+                className={`${inputClass} appearance-none pl-12 pr-9`}
+              >
                 {props.bankAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>{a.display_name} · {a.bank_name}</option>
+                  <option key={a.id} value={a.id}>{a.display_name} ({a.bank_name})</option>
                 ))}
               </select>
-            </NatField>
+              <NatSymbol name="expand_more" size={18} className="pointer-events-none absolute right-3 text-[var(--nat-muted)]" />
+            </div>
           )}
+          {props.errors.bank_account_id && (
+            <p className="text-[12px] leading-[16px] text-[var(--nat-danger)]">{props.errors.bank_account_id.message}</p>
+          )}
+        </section>
 
-          <div className="nat-grid-2">
-            <NatField label="Date" error={props.errors.expense_date?.message}>
-              <input {...props.register('expense_date')} type="date" className="nat-input" />
-            </NatField>
-            <NatField label="Currency">
-              <select {...props.register('currency_code')} className="nat-input">
-                {CURRENCIES.map((option) => (
-                  <option key={option.code} value={option.code}>{option.code} — {option.name}</option>
-                ))}
-              </select>
-            </NatField>
+        <section className="flex flex-col gap-3.5 rounded-[16px] border border-[var(--nat-border)] bg-[var(--nat-surface)] p-4 shadow-[var(--nat-shadow-sm)]">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="native-category" className={labelClass}>Category</label>
+              <div className="relative flex items-center">
+                <select
+                  id="native-category"
+                  value={props.selectedCategoryId}
+                  onChange={(e) => props.setValue('category_id', e.target.value, { shouldValidate: true })}
+                  className={`${inputClass} appearance-none pr-8`}
+                >
+                  <option value="">Select category</option>
+                  {props.categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                  ))}
+                </select>
+                <NatSymbol name="expand_more" size={18} className="pointer-events-none absolute right-2.5 text-[var(--nat-muted)]" />
+              </div>
+              {props.errors.category_id && (
+                <p className="text-[12px] leading-[16px] text-[var(--nat-danger)]">{props.errors.category_id.message}</p>
+              )}
+              {props.aiSuggestion?.id && props.aiSuggestion.id !== props.selectedCategoryId && (
+                <button
+                  type="button"
+                  onClick={() => props.setValue('category_id', props.aiSuggestion!.id!, { shouldValidate: true })}
+                  className="inline-flex items-center gap-1 self-start text-[12px] font-semibold leading-[16px] text-[var(--nat-primary-ink)]"
+                >
+                  <NatSymbol name="auto_awesome" size={14} />
+                  AI: {props.aiSuggestion.name}
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="native-amount" className={labelClass}>Amount</label>
+              <div className="relative flex items-center">
+                <input
+                  id="native-amount"
+                  {...props.register('amount')}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  className={`${inputClass} pr-12 font-[var(--nat-font-mono)] tabular-nums`}
+                />
+                <span className="pointer-events-none absolute right-3 font-semibold text-[12px] leading-[16px] text-[var(--nat-muted)]">
+                  {props.currency}
+                </span>
+              </div>
+              {props.errors.amount && (
+                <p className="text-[12px] leading-[16px] text-[var(--nat-danger)]">{props.errors.amount.message}</p>
+              )}
+            </div>
           </div>
 
-          <NatField label="Description">
-            <input {...props.register('description')} placeholder="e.g. Grocery shopping" className="nat-input" />
-          </NatField>
-        </NatCard>
+          <div className="flex flex-col gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="native-currency" className={labelClass}>Currency</label>
+              <div className="relative flex items-center">
+                <select id="native-currency" {...props.register('currency_code')} className={`${inputClass} appearance-none pr-9`}>
+                  {CURRENCIES.map((option) => (
+                    <option key={option.code} value={option.code}>{option.code} - {option.name}</option>
+                  ))}
+                </select>
+                <NatSymbol name="expand_more" size={18} className="pointer-events-none absolute right-3 text-[var(--nat-muted)]" />
+              </div>
+            </div>
 
-        <NatCard className="nat-stack" style={{ gap: 12 }}>
-          <div>
-            <div className="nat-h3">Receipt <span className="nat-faint">(optional)</span></div>
-            <p className="nat-faint" style={{ marginTop: 2 }}>AI scan fills amount, merchant, date and currency.</p>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="native-date" className={labelClass}>Date</label>
+              <input id="native-date" {...props.register('expense_date')} type="date" className={inputClass} />
+              {props.errors.expense_date && (
+                <p className="text-[12px] leading-[16px] text-[var(--nat-danger)]">{props.errors.expense_date.message}</p>
+              )}
+            </div>
           </div>
-          <button type="button" className="nat-btn" data-variant="secondary" onClick={props.onCameraCapture} disabled={props.isScanning}>
-            <NatSymbol name="photo_camera" size={20} />
-            {props.isScanning ? 'Scanning receipt...' : 'Take receipt photo'}
-          </button>
-          <input
-            id="native-receipt"
-            type="file"
-            accept="image/*,.pdf"
-            className="sr-only"
-            onChange={(e) => props.setReceiptFile(e.target.files?.[0] || null)}
-          />
-          <label htmlFor="native-receipt" className="nat-btn" data-variant="outline">
-            <NatSymbol name="attach_file" size={18} />
-            Choose file
-          </label>
-          {props.receiptFile && (
-            <div className="nat-row-between" style={{ padding: '8px 12px', borderRadius: 12, background: 'var(--nat-surface-soft)' }}>
-              <span className="nat-muted nat-truncate" style={{ flex: 1 }}>{props.receiptFile.name}</span>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="native-description" className={labelClass}>Description</label>
+            <input
+              id="native-description"
+              {...props.register('description')}
+              placeholder="e.g. Grocery shopping"
+              className={inputClass}
+            />
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-3 rounded-[16px] border border-[var(--nat-border)] bg-[var(--nat-surface)] p-4 shadow-[var(--nat-shadow-sm)]">
+          <div className="flex items-center justify-between gap-2">
+            <span className={labelClass}>Receipt (optional)</span>
+            <span className="font-medium text-[11px] leading-[14px] tracking-[0.3px] text-[var(--nat-primary-ink)]">Auto-fills fields</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={props.onCameraCapture}
+              disabled={props.isScanning}
+              className="flex flex-col items-center justify-center gap-1.5 rounded-[12px] border border-[color-mix(in_srgb,var(--nat-primary)_30%,transparent)] bg-[var(--nat-primary-soft)] px-3 py-3 text-center disabled:opacity-60"
+            >
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--nat-primary)] text-[var(--nat-on-primary)]">
+                <NatSymbol name="photo_camera" size={18} />
+              </span>
+              <span className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-primary-ink)]">Take Photo</span>
+            </button>
+
+            <label
+              htmlFor="native-receipt"
+              className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-[var(--nat-border-strong)] bg-[var(--nat-surface-soft)] px-3 py-3 text-center hover:bg-[var(--nat-surface-alt)]"
+            >
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--nat-border)] bg-[var(--nat-surface)] text-[var(--nat-text)]">
+                <NatSymbol name="upload_file" size={18} />
+              </span>
+              <span className="font-semibold text-[12px] leading-[16px] tracking-[0.2px] text-[var(--nat-text)]">Choose File</span>
+              <input
+                id="native-receipt"
+                type="file"
+                accept="image/*,.pdf"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null
+                  props.setReceiptFile(file)
+                  if (file) props.onScanReceipt(file)
+                }}
+              />
+            </label>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-[12px] bg-[var(--nat-surface-soft)] px-3 py-2">
+            <NatSymbol name="receipt_long" size={16} className="shrink-0 text-[var(--nat-muted)]" />
+            <p className="nat-truncate flex-1 text-[13px] leading-[18px] text-[var(--nat-muted)]">
+              {props.isScanning
+                ? 'Scanning receipt...'
+                : props.receiptFile
+                  ? `${props.receiptFile.name} · Ready for AI scan`
+                  : 'No file chosen'}
+            </p>
+            {props.receiptFile && (
               <button
                 type="button"
-                className="nat-icon-btn"
-                style={{ width: 34, height: 34, boxShadow: 'none' }}
                 aria-label="Remove receipt"
                 onClick={() => props.setReceiptFile(null)}
+                className="shrink-0 text-[var(--nat-muted)]"
               >
                 <NatSymbol name="close" size={16} />
               </button>
-            </div>
-          )}
-          {props.receiptFile && (
+            )}
+          </div>
+
+          {props.receiptFile && !props.isScanning && (
             <button
               type="button"
-              className="nat-btn"
-              data-variant="primary"
-              disabled={props.isScanning}
               onClick={() => props.onScanReceipt(props.receiptFile!)}
+              className="inline-flex items-center justify-center gap-1.5 self-start rounded-full bg-[var(--nat-primary-soft)] px-3 py-1.5 font-semibold text-[12px] leading-[16px] text-[var(--nat-primary-ink)]"
             >
-              <NatSymbol name="auto_awesome" size={18} />
-              {props.isScanning ? 'Scanning...' : 'Scan receipt with AI'}
+              <NatSymbol name="auto_awesome" size={15} />
+              Scan receipt with AI
             </button>
           )}
-        </NatCard>
+        </section>
       </form>
 
       <div className="nat-sticky-bar">
@@ -225,6 +307,7 @@ export default function NativeExpenseFormView(props: NativeExpenseFormProps) {
           data-variant="primary"
           disabled={props.loading || props.bankAccounts.length === 0}
         >
+          <NatSymbol name="add" size={18} />
           {props.loading ? 'Saving...' : props.isEdit ? 'Update Expense' : 'Add Expense'}
         </button>
       </div>

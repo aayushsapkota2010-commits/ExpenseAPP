@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+﻿import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
@@ -7,6 +7,9 @@ import { toast } from 'sonner'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { formatCurrency, getDisplayCurrency } from '../../shared/utils/currency'
 import { askAiCoach, requestAiScan, type AiScanResult } from '../../lib/ai/assistant'
+import { isNativeApp } from '../../lib/native/platform'
+
+const NativeAIInsightsView = lazy(() => import('../native/views/NativeAIInsightsView'))
 
 interface AIInsight {
   id: string
@@ -93,7 +96,7 @@ function expenseAmount(expense: ExpenseRow) {
 function percentChangeLabel(current: number, previous: number) {
   if (previous <= 0) {
     return current > 0
-      ? { value: 0, label: '—', direction: 'higher' as const, comparable: false }
+      ? { value: 0, label: 'â€”', direction: 'higher' as const, comparable: false }
       : { value: 0, label: '0%', direction: 'flat' as const, comparable: true }
   }
   const change = pctChange(current, previous)
@@ -463,12 +466,12 @@ export default function AIInsightsPage() {
 
     if (lower.includes('top') || lower.includes('most') || lower.includes('highest') || lower.includes('where') || lower.includes('category')) {
       reply = topCat
-        ? `Top categories this month: ${top3.map((c) => `${c.name} ${formatCurrency(c.sum, currency)} (${c.pct.toFixed(0)}%)`).join(' • ')}. Biggest lever: ${topCat.name} — cutting ${cutPercent}% saves ${formatCurrency(simulatedMonthlySave, currency)}/mo.`
+        ? `Top categories this month: ${top3.map((c) => `${c.name} ${formatCurrency(c.sum, currency)} (${c.pct.toFixed(0)}%)`).join(' â€¢ ')}. Biggest lever: ${topCat.name} â€” cutting ${cutPercent}% saves ${formatCurrency(simulatedMonthlySave, currency)}/mo.`
         : 'No expenses yet this month, so I cannot rank categories yet. Add an expense to get started.'
       meta = topCat ? `Top category: ${topCat.name}` : 'No data yet'
     } else if (lower.includes('save') || lower.includes('cut') || lower.includes('reduce') || lower.includes('tip') || lower.includes('advice')) {
       const actions = [
-        topCat ? `Cut ${topCat.name} by ${cutPercent}% → save ${formatCurrency(simulatedMonthlySave, currency)}/mo` : null,
+        topCat ? `Cut ${topCat.name} by ${cutPercent}% â†’ save ${formatCurrency(simulatedMonthlySave, currency)}/mo` : null,
         anomalies[0] ? `Review "${anomalies[0].description || anomalies[0].categories?.name || 'large purchase'}" (${formatCurrency(Number(anomalies[0].amount))})` : null,
         topIncrease ? `Cap ${topIncrease.name} near last month (${formatCurrency(topIncrease.prev, currency)})` : null,
       ].filter(Boolean)
@@ -476,7 +479,7 @@ export default function AIInsightsPage() {
       meta = `Potential: ${formatCurrency(totalPotentialSavings, currency)}/mo`
     } else if (lower.includes('anomal') || lower.includes('spike') || lower.includes('unusual') || lower.includes('weird') || lower.includes('review')) {
       reply = anomalies.length > 0
-        ? `I found ${anomalies.length} unusual expense(s):\n${anomalies.slice(0, 3).map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(expenseAmount(e))}`).join('\n')}\nTip: review these first for quick savings.`
+        ? `I found ${anomalies.length} unusual expense(s):\n${anomalies.slice(0, 3).map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} â€” ${formatCurrency(expenseAmount(e))}`).join('\n')}\nTip: review these first for quick savings.`
         : 'No unusual spending spikes detected based on your history. Your spending looks consistent.'
       meta = `${anomalies.length} flagged`
     } else if (lower.includes('compare') || lower.includes('last month') || lower.includes('trend') || lower.includes('vs')) {
@@ -486,12 +489,12 @@ export default function AIInsightsPage() {
       meta = prevMonthToDate > 0 ? `${monthChange.direction === 'flat' ? 'Steady' : monthChange.direction === 'lower' ? 'Down' : 'Up'} ${monthChange.label}` : 'No last-month baseline'
     } else if (lower.includes('budget') || lower.includes('limit')) {
       reply = budgetRisks.length > 0
-        ? `Budget watch:\n${budgetRisks.slice(0, 3).map((b) => `• ${b.name}: ${b.pct > 100 ? `${(b.pct - 100).toFixed(0)}% over` : `${b.pct.toFixed(0)}% used`} (${formatCurrency(b.spent, currency)} / ${formatCurrency(b.limit, currency)})`).join('\n')}${overBudget.length > 0 ? `\nAction: pause non-essential ${overBudget[0].name} spending.` : ''}`
+        ? `Budget watch:\n${budgetRisks.slice(0, 3).map((b) => `â€¢ ${b.name}: ${b.pct > 100 ? `${(b.pct - 100).toFixed(0)}% over` : `${b.pct.toFixed(0)}% used`} (${formatCurrency(b.spent, currency)} / ${formatCurrency(b.limit, currency)})`).join('\n')}${overBudget.length > 0 ? `\nAction: pause non-essential ${overBudget[0].name} spending.` : ''}`
         : 'No budgets found yet. Set a budget to get limit alerts and smarter advice.'
       meta = budgetHot ? `${budgetHot.name} ${budgetHot.pct > 100 ? `${(budgetHot.pct - 100).toFixed(0)}% over` : `at ${budgetHot.pct.toFixed(0)}%`}` : 'No budgets'
     } else if (lower.includes('big') || lower.includes('largest') || lower.includes('expensive')) {
       reply = biggestThisMonth.length > 0
-        ? `Largest expenses this month:\n${biggestThisMonth.map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} — ${formatCurrency(expenseAmount(e))}`).join('\n')}`
+        ? `Largest expenses this month:\n${biggestThisMonth.map((e, i) => `${i + 1}. ${e.description || e.categories?.name || 'Expense'} â€” ${formatCurrency(expenseAmount(e))}`).join('\n')}`
         : 'No expenses recorded this month yet.'
       meta = 'Top 3 purchases'
     } else if (lower.includes('forecast') || lower.includes('project') || lower.includes('end of month')) {
@@ -553,6 +556,43 @@ export default function AIInsightsPage() {
 
   const severityPill = (severity: string) => severity === 'critical' ? 'bg-warning-container text-on-warning-container' : severity === 'warning' ? 'bg-light-surface-container-high text-light-on-surface' : 'bg-light-secondary-container/60 text-light-on-secondary-container'
 
+  const topAnomaly = anomalies[0]
+  const anomalyLabel = topAnomaly
+    ? `${topAnomaly.categories?.name || topAnomaly.description || 'Unusual spend'} ${formatCurrency(expenseAmount(topAnomaly), currency)}`
+    : 'No unusual spikes'
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="nat-stack"><div className="nat-skeleton h-44" /></div>}>
+        <NativeAIInsightsView
+          currency={currency}
+          projected30Day={projected30Day}
+          burnRate={burnRate}
+          anomaliesCount={anomalies.length}
+          anomalyLabel={anomalyLabel}
+          cutPercent={cutPercent}
+          onCutPercentChange={setCutPercent}
+          topCatName={topCatName}
+          simulatedMonthlySave={simulatedMonthlySave}
+          simulatedAnnualSave={simulatedAnnualSave}
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          displayInsights={displayInsights}
+          displayFlags={displayFlags}
+          displayRecs={displayRecs}
+          coachMessages={coachMessages}
+          coachInput={coachInput}
+          onCoachInputChange={setCoachInput}
+          onAskCoach={(q) => { void askCoach(q) }}
+          onRunScan={() => runAiScanMutation.mutate()}
+          isScanning={runAiScanMutation.isPending}
+          isCoachTyping={isCoachTyping}
+          coachEndRef={coachEndRef}
+        />
+      </Suspense>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-gutter-lg">
       <div className="flex flex-wrap items-center justify-between gap-gutter-md">
@@ -577,7 +617,7 @@ export default function AIInsightsPage() {
         <article className="flex flex-col justify-between gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
           <div className="flex items-center justify-between"><p className="font-label text-label-md text-light-primary">Spent this month</p><Wallet className="h-[18px] w-[18px] text-light-primary" aria-hidden="true" /></div>
           <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">{formatCurrency(thisMonthTotal, currency)}</p>
-          <p className="font-body text-body-sm text-light-on-surface-variant">{thisMonthExpenses.length} transaction{thisMonthExpenses.length === 1 ? '' : 's'} • {formatCurrency(burnRate, currency)}/day</p>
+          <p className="font-body text-body-sm text-light-on-surface-variant">{thisMonthExpenses.length} transaction{thisMonthExpenses.length === 1 ? '' : 's'} â€¢ {formatCurrency(burnRate, currency)}/day</p>
         </article>
         <article className="flex flex-col justify-between gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
           <div className="flex items-center justify-between"><p className="font-label text-label-md text-light-primary">Month-end forecast</p><TrendingUp className="h-[18px] w-[18px] text-light-primary" aria-hidden="true" /></div>
@@ -586,7 +626,7 @@ export default function AIInsightsPage() {
         </article>
         <article className="flex flex-col justify-between gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
           <div className="flex items-center justify-between"><p className="font-label text-label-md text-light-primary">Vs last month</p>{monthChange.direction === 'lower' ? <TrendingDown className="h-[18px] w-[18px] text-light-secondary" aria-hidden="true" /> : <TrendingUp className="h-[18px] w-[18px] text-light-on-surface-variant" aria-hidden="true" />}</div>
-          <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">{prevMonthToDate > 0 ? `${monthChange.direction === 'flat' ? '0%' : monthChange.label}` : '—'}</p>
+          <p className="font-headline text-display-md-mobile tabular-nums text-light-on-surface sm:text-display-md">{prevMonthToDate > 0 ? `${monthChange.direction === 'flat' ? '0%' : monthChange.label}` : 'â€”'}</p>
           <p className="font-body text-body-sm text-light-on-surface-variant">{prevMonthToDate > 0 ? `${monthChange.direction === 'flat' ? 'Same' : monthChange.direction === 'lower' ? 'Lower' : 'Higher'} than the same day last month` : 'No same-day baseline yet'}</p>
         </article>
         <article className="flex flex-col justify-between gap-gutter-sm rounded-2xl bg-light-surface-container-lowest p-gutter-lg">
@@ -649,7 +689,7 @@ export default function AIInsightsPage() {
               <div className="mt-gutter-sm flex flex-col gap-2">
                 {[...overBudget, ...nearBudget].slice(0, 3).map((b) => (
                   <div key={b.name} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-light-surface-container-lowest/80 px-3 py-2">
-                    <p className="font-body text-body-sm text-light-on-surface"><span className="font-medium">{b.name}</span> <span className="text-light-on-surface-variant">— {formatCurrency(b.spent, currency)} of {formatCurrency(b.limit, currency)}</span></p>
+                    <p className="font-body text-body-sm text-light-on-surface"><span className="font-medium">{b.name}</span> <span className="text-light-on-surface-variant">â€” {formatCurrency(b.spent, currency)} of {formatCurrency(b.limit, currency)}</span></p>
                     <span className={`rounded-full px-2 py-0.5 font-label text-label-md ${b.pct >= 100 ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container-high text-light-on-surface'}`}>{b.pct <= 100 ? `${b.pct.toFixed(0)}% used` : `${(b.pct - 100).toFixed(0)}% over budget`}</span>
                   </div>
                 ))}
@@ -679,7 +719,7 @@ export default function AIInsightsPage() {
               {displayInsights.length === 0 ? (
                 <div className="rounded-xl bg-light-surface-container-low px-4 py-10 text-center">
                   <Lightbulb className="mx-auto mb-2 h-6 w-6 text-light-on-surface-variant" aria-hidden="true" />
-                  <p className="font-body text-body-sm text-light-on-surface-variant">No insights yet. Add a few expenses and I’ll show where your money goes.</p>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">No insights yet. Add a few expenses and Iâ€™ll show where your money goes.</p>
                 </div>
               ) : displayInsights.map((insight) => (
                 <div key={insight.id} className="flex items-start justify-between gap-gutter-md rounded-xl bg-light-surface-container-low p-gutter-md">
@@ -749,7 +789,7 @@ export default function AIInsightsPage() {
                 <button type="submit" disabled={!coachInput.trim() || isCoachTyping} className="inline-flex shrink-0 items-center justify-center gap-gutter-xs rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-60"><Send className="h-[18px] w-[18px]" aria-hidden="true" />Ask</button>
               </form>
               <div className="flex items-center justify-between gap-gutter-sm">
-                <p className="font-body text-[12px] text-light-on-surface-variant">Uses your real expense & budget data • no bank credentials</p>
+                <p className="font-body text-[12px] text-light-on-surface-variant">Uses your real expense & budget data â€¢ no bank credentials</p>
                 <button type="button" onClick={clearCoach} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-label text-label-md text-light-on-surface-variant transition-colors hover:bg-light-surface-container-low hover:text-light-on-surface">
                   <Eraser className="h-3.5 w-3.5" aria-hidden="true" />Clear chat
                 </button>
@@ -774,7 +814,7 @@ export default function AIInsightsPage() {
               <div key={flag.id} className="flex flex-col gap-gutter-sm rounded-xl bg-warning-container/30 p-gutter-md sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex flex-col gap-gutter-xs">
                   <p className="font-title text-title-md text-light-on-surface">{flag.reason}</p>
-                  <p className="font-body text-body-sm text-light-on-surface-variant">Confidence: {Math.round(flag.confidence_score * 100)}% • Suggestion: {flag.suggested_action || 'review'}</p>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">Confidence: {Math.round(flag.confidence_score * 100)}% â€¢ Suggestion: {flag.suggested_action || 'review'}</p>
                   {flag.alternative_amount != null && <p className="font-body text-body-sm tabular-nums text-light-on-surface-variant">Try keeping it around: {formatCurrency(Number(flag.alternative_amount), currency)}</p>}
                 </div>
                 {flag.is_resolved ? (
@@ -822,6 +862,8 @@ export default function AIInsightsPage() {
     </div>
   )
 }
+
+
 
 
 

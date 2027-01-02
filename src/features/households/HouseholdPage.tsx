@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
 import { useAuth } from '../../app/providers'
 import { useHousehold, setHouseholdView, clearHouseholdView } from '../../shared/hooks/useHousehold'
 import { AlertCircle, Check, Copy, Crown, Eye, LoaderCircle, LogOut, Pencil, Plus, Trash2, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { isNativeApp, shareText } from '../../lib/native/platform'
+
+const NativeHouseholdView = lazy(() => import('../native/views/NativeHouseholdView'))
 import {
   acceptHouseholdInvitations,
   cancelHouseholdInvitation,
@@ -76,11 +79,35 @@ export default function HouseholdPage() {
     queryFn: () => listHouseholdInvitations(effectiveHouseholdId!),
   })
 
+  const { data: spend = { total: 0, byUser: {} as Record<string, number> } } = useQuery({
+    queryKey: ['household-spend', effectiveHouseholdId],
+    enabled: !!effectiveHouseholdId && !!user?.id,
+    queryFn: async () => {
+      const d = new Date()
+      const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
+      const { data, error } = await (supabase.from('expenses') as any)
+        .select('amount_base, user_id')
+        .eq('household_id', effectiveHouseholdId!)
+        .gte('expense_date', start)
+      if (error) throw error
+      let total = 0
+      const byUser: Record<string, number> = {}
+      for (const row of (data as any[]) || []) {
+        const amount = Number(row.amount_base) || 0
+        total += amount
+        const uid = String(row.user_id || 'unassigned')
+        byUser[uid] = (byUser[uid] || 0) + amount
+      }
+      return { total, byUser }
+    },
+  })
+
   const invalidateHouseholdData = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['household'] }),
       queryClient.invalidateQueries({ queryKey: ['household-members'] }),
       queryClient.invalidateQueries({ queryKey: ['household-invitations'] }),
+      queryClient.invalidateQueries({ queryKey: ['household-spend'] }),
       queryClient.invalidateQueries({ queryKey: ['categories'] }),
       queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
     ])
@@ -249,6 +276,90 @@ export default function HouseholdPage() {
     } catch {
       toast.error('Could not copy the household ID. Select and copy it manually.')
     }
+  }
+
+  const shareHousehold = async () => {
+    if (!effectiveHouseholdId) return
+    const text = `Join "${effectiveHousehold?.name || 'our household'}" in Expense Manager using this Household ID: ${effectiveHouseholdId}`
+    try {
+      await shareText({ title: effectiveHousehold?.name || 'Household ID', text, dialogTitle: 'Share household ID' })
+      toast.success('Household ID ready to share')
+    } catch {
+      try {
+        await copyHouseholdId()
+        toast.success('Household ID copied to clipboard')
+      } catch {
+        toast.error('Could not share the household ID')
+      }
+    }
+  }
+
+  const householdViewProps = {
+    isLoading,
+    isError,
+    errorMessage: (error as any)?.message || undefined,
+    onRetry: () => refetch(),
+    household: (effectiveHousehold as any) ?? null,
+    householdId: (effectiveHouseholdId as string | null) ?? null,
+    role: (effectiveRole as string | null) ?? null,
+    canManage,
+    isViewingShared,
+    sharedMonth: sharedView?.month ?? null,
+    onBackToMyHousehold: async () => { clearHouseholdView(user?.id); await invalidateHouseholdData(); toast.success('Back to your household') },
+    householdName,
+    onHouseholdNameChange: setHouseholdName,
+    onCreateHousehold: () => { if (!householdName.trim() || createMutation.isPending) return; createMutation.mutate(householdName) },
+    createPending: createMutation.isPending,
+    createError: (createMutation.error as any)?.message || undefined,
+    joinCode,
+    onJoinCodeChange: setJoinCode,
+    viewMonth,
+    onViewMonthChange: setViewMonth,
+    onJoin: submitJoin,
+    joinPending: joinMutation.isPending,
+    joinError: (joinMutation.error as any)?.message || undefined,
+    editingDetails,
+    onStartEdit: () => { setDetailName(effectiveHousehold?.name || ''); setDetailCurrency(effectiveHousehold?.currency_code || 'USD'); setEditingDetails(true) },
+    onCancelEdit: () => { setEditingDetails(false); setDetailName(effectiveHousehold?.name || ''); setDetailCurrency(effectiveHousehold?.currency_code || 'USD') },
+    detailName,
+    onDetailNameChange: setDetailName,
+    detailCurrency,
+    onDetailCurrencyChange: setDetailCurrency,
+    onSaveDetails: () => updateDetailsMutation.mutate(),
+    saveDetailsPending: updateDetailsMutation.isPending,
+    inviteEmail,
+    onInviteEmailChange: setInviteEmail,
+    inviteRole,
+    onInviteRoleChange: setInviteRole,
+    onInvite: () => { if (!inviteEmail.trim() || inviteMutation.isPending) return; inviteMutation.mutate() },
+    invitePending: inviteMutation.isPending,
+    copiedHouseholdId,
+    onCopyHouseholdId: () => { void copyHouseholdId() },
+    onShareHousehold: () => { void shareHousehold() },
+    showJoin,
+    onToggleJoin: () => setShowJoin((v) => !v),
+    members: members as any,
+    membersLoading,
+    membersError: membersError ? ((membersQueryError as any)?.message || 'Could not load household members.') : undefined,
+    onUpdateRole: (targetUserId: string, nextRole: string) => updateRoleMutation.mutate({ targetUserId, nextRole }),
+    onTransferOwnership: (member: any) => { const label = member.display_name || member.email || 'this member'; if (confirm(`Transfer ownership to ${label}? You will become an admin and can then leave or switch households.`)) { transferOwnershipMutation.mutate({ targetUserId: member.user_id, targetLabel: label }) } },
+    onRemoveMember: (member: any) => { if (confirm(`Remove ${member.display_name || member.email} from this household?`)) { removeMemberMutation.mutate(member.user_id) } },
+    onLeave: () => { if (confirm('Leave this household? You will lose access to its shared data.')) leaveMutation.mutate() },
+    leavePending: leaveMutation.isPending,
+    invitations: invitations as any,
+    onCancelInvitation: (inv: any) => { if (confirm(`Cancel the invitation for ${inv.email}?`)) { cancelInvitationMutation.mutate(inv.id) } },
+    cancelInvitePending: cancelInvitationMutation.isPending,
+    sharedSpend: spend.total,
+    memberSpend: spend.byUser,
+    currencyCode: effectiveHousehold?.currency_code || 'USD',
+  }
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="nat-stack"><div className="nat-skeleton h-44" /></div>}>
+        <NativeHouseholdView {...householdViewProps} />
+      </Suspense>
+    )
   }
 
   if (isLoading) {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
@@ -31,7 +31,7 @@ import { resolveExchangeRate } from '../../lib/exchange/rates'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
 import { syncBankTransactionToExpense } from '../../lib/banking/sync'
 import { checkBudgetAlerts } from '../../lib/notifications/budgetAlerts'
-import { isNativeApp } from '../../lib/native/platform'
+import { getCurrentMonthRange, isNativeApp } from '../../lib/native/platform'
 
 const NativeExpensesView = lazy(() => import('../native/views/NativeExpensesView'))
 
@@ -39,7 +39,7 @@ function monthRange(month: string | null | undefined) {
   if (!month || !/^\d{4}-\d{2}$/.test(month)) return null
   const [y, m] = month.split('-').map(Number)
   const start = `${month}-01`
-  const end = new Date(y, m, 0).toISOString().slice(0, 10)
+  const end = `${y}-${String(m).padStart(2, '0')}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
   return { start, end }
 }
 
@@ -67,14 +67,29 @@ export default function ExpensesPage() {
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [accountFilter, setAccountFilter] = useState('all')
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
+  const [dateFrom, setDateFrom] = useState(() => (isNativeApp() && !isViewingShared ? getCurrentMonthRange().from : ''))
+  const [dateTo, setDateTo] = useState(() => (isNativeApp() && !isViewingShared ? getCurrentMonthRange().to : ''))
   const [minAmount, setMinAmount] = useState('')
   const [maxAmount, setMaxAmount] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0])
   const [aiInput, setAiInput] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const prevSharedViewRef = useRef(isViewingShared)
+
+  useEffect(() => {
+    if (!isNativeApp() || prevSharedViewRef.current === isViewingShared) return
+    prevSharedViewRef.current = isViewingShared
+    if (isViewingShared) {
+      setDateFrom('')
+      setDateTo('')
+    } else {
+      const range = getCurrentMonthRange()
+      setDateFrom(range.from)
+      setDateTo(range.to)
+    }
+    setPage(1)
+  }, [isViewingShared])
 
   const { data: householdCategories = [] } = useQuery({
     queryKey: ['categories', householdId],

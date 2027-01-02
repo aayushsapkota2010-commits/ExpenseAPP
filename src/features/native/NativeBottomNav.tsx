@@ -25,6 +25,15 @@ export function NativeBottomNav({
   onOpenAppLock: () => void
 }) {
   const location = useLocation()
+  const primaryRoutes = ['/', '/expenses', '/bank-accounts', '/budgets']
+  const isMoreRoute =
+    !primaryRoutes.includes(location.pathname) &&
+    moreItems.some(
+      (item) =>
+        location.pathname === item.href ||
+        (item.href !== '/' && location.pathname.startsWith(`${item.href}/`)),
+    )
+  const moreActive = moreOpen || isMoreRoute
   const tap = () => {
     void nativeHaptic('light')
   }
@@ -38,7 +47,7 @@ export function NativeBottomNav({
     <>
       <nav
         aria-label="Mobile navigation"
-        className="sticky bottom-0 z-20 bg-[var(--nat-surface)] border-t border-[var(--nat-border)] px-2 pt-1.5 grid grid-cols-5 gap-1"
+        className="sticky bottom-0 z-20 bg-[color-mix(in_srgb,var(--nat-surface)_95%,transparent)] backdrop-blur-sm border-t border-[var(--nat-border)] px-2 pt-1.5 grid grid-cols-5 gap-1"
         style={{ paddingBottom: 'max(6px, var(--nat-safe-bottom))' }}
       >
         <NavLink to="/" end onClick={tap} className={({ isActive }) => tabClass(isActive)}>
@@ -85,9 +94,10 @@ export function NativeBottomNav({
           }}
           aria-expanded={moreOpen}
           aria-haspopup="dialog"
-          className={tabClass(moreOpen)}
+          aria-current={!moreOpen && isMoreRoute ? 'page' : undefined}
+          className={tabClass(moreActive)}
         >
-          <NatSymbol name="apps" size={20} filled={moreOpen} />
+          <NatSymbol name="apps" size={20} filled={moreActive} />
           <span className="font-semibold text-[12px] leading-[16px] tracking-[0.2px]">More</span>
         </button>
       </nav>

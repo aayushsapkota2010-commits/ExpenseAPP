@@ -3,18 +3,22 @@ import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { NatSymbol } from './components'
 
-const mainTabs = ['/', '/expenses', '/budgets']
+const mainTabs = ['/', '/expenses', '/budgets', '/reports', '/categories', '/bank-accounts']
 
 export function NativeHeader({
   title,
   subtitle,
   displayName,
   right,
+  hideAdd = false,
+  hideProfile = false,
 }: {
   title: string
   subtitle?: string
   displayName: string
   right?: ReactNode
+  hideAdd?: boolean
+  hideProfile?: boolean
 }) {
   const location = useLocation()
   const navigate = useNavigate()
@@ -30,7 +34,7 @@ export function NativeHeader({
 
   return (
     <header
-      className="sticky top-0 z-20 bg-[var(--nat-surface)] border-b border-[var(--nat-border)]"
+      className="sticky top-0 z-20 bg-[color-mix(in_srgb,var(--nat-surface)_95%,transparent)] backdrop-blur-sm border-b border-[var(--nat-border)]"
       style={{ paddingTop: 'var(--nat-safe-top)' }}
       data-scrolled={scrolled}
     >
@@ -43,7 +47,7 @@ export function NativeHeader({
               aria-label="Go back"
               onClick={() => navigate(-1)}
             >
-              <NatSymbol name="arrow_back_ios_new" size={18} />
+              <NatSymbol name="arrow_back" size={20} />
             </button>
           ) : (
             <span className="w-8 h-8 rounded-[12px] bg-[var(--nat-primary)] text-[var(--nat-on-primary)] flex items-center justify-center shrink-0">
@@ -57,20 +61,24 @@ export function NativeHeader({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {right}
-          <Link
-            to="/expenses/new"
-            aria-label="Add expense"
-            className="w-9 h-9 rounded-full bg-[var(--nat-surface-soft)] border border-[var(--nat-border)] text-[var(--nat-text)] flex items-center justify-center hover:bg-[var(--nat-surface-alt)] transition-colors duration-state-change"
-          >
-            <NatSymbol name="add" size={18} />
-          </Link>
-          <Link
-            to="/settings"
-            aria-label={`Account profile ${displayName}`}
-            className="w-9 h-9 rounded-full bg-[var(--nat-primary)] text-[var(--nat-on-primary)] flex items-center justify-center font-semibold text-[12px] leading-[16px] tracking-[0.2px]"
-          >
-            {displayName.charAt(0).toUpperCase()}
-          </Link>
+          {!hideAdd && (
+            <Link
+              to="/expenses/new"
+              aria-label="Add expense"
+              className="w-9 h-9 rounded-full bg-[var(--nat-surface-soft)] border border-[var(--nat-border)] text-[var(--nat-text)] flex items-center justify-center hover:bg-[var(--nat-surface-alt)] transition-colors duration-state-change"
+            >
+              <NatSymbol name="add" size={18} />
+            </Link>
+          )}
+          {!hideProfile && (
+            <Link
+              to="/settings"
+              aria-label={`Account profile ${displayName}`}
+              className="w-9 h-9 rounded-full bg-[var(--nat-primary)] text-[var(--nat-on-primary)] flex items-center justify-center font-semibold text-[12px] leading-[16px] tracking-[0.2px]"
+            >
+              {displayName.charAt(0).toUpperCase()}
+            </Link>
+          )}
         </div>
       </div>
     </header>

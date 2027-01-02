@@ -1,11 +1,14 @@
-﻿import { useEffect, useState, type ReactNode } from 'react'
+﻿import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, CircleAlert, Loader2, RefreshCw, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { App as CapApp } from '@capacitor/app'
 import { useAuth } from '../../app/providers'
 import { usePlan } from '../../shared/hooks/usePlan'
 import { formatProPricePeriod, openBillingPortal, startCheckout } from '../../lib/billing/plan'
-import { openExternalUrl } from '../../lib/native/platform'
+import { openExternalUrl, isNativeApp } from '../../lib/native/platform'
+
+const NativePricingView = lazy(() => import('../native/views/NativePricingView'))
 
 const freeFeatures = [
   '1 household',
@@ -115,6 +118,15 @@ export default function PricingPage() {
     void refetch()
   }, [refetch])
 
+  useEffect(() => {
+    if (!isNativeApp()) return
+    let sub: { remove: () => Promise<void> } | null = null
+    void CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void refetch()
+    }).then((handle) => { sub = handle })
+    return () => { void sub?.remove() }
+  }, [refetch])
+
   const statusReady = !isPlanLoading && !isPlanError
   const isFree = !plan.is_pro
   const expenseLimit = plan.monthly_expense_limit || 100
@@ -123,9 +135,17 @@ export default function PricingPage() {
   const renewalDate = formatDate(plan.current_period_end)
   const proPeriod = formatProPricePeriod(proPrice)
   const proUpgradeLabel = proPrice?.label
-    ? `Upgrade to Pro — ${proPrice.label}${proPeriod}`
+    ? `Upgrade to Pro - ${proPrice.label}${proPeriod}`
     : 'Upgrade to Pro'
   const billingNotice = searchParams.get('billing')
+
+  useEffect(() => {
+    if (billingNotice !== 'success') return
+    void refetch()
+    const t1 = window.setTimeout(() => { void refetch() }, 2000)
+    const t2 = window.setTimeout(() => { void refetch() }, 5000)
+    return () => { window.clearTimeout(t1); window.clearTimeout(t2) }
+  }, [billingNotice, refetch])
 
   const goCheckout = async () => {
     if (!user) {
@@ -162,6 +182,29 @@ export default function PricingPage() {
         return prev
       },
       { replace: true }
+    )
+  }
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="nat-stack"><div className="nat-skeleton h-44" /></div>}>
+        <NativePricingView
+          plan={plan}
+          usage={usage}
+          statusReady={statusReady}
+          isPlanLoading={isPlanLoading}
+          isPlanError={isPlanError}
+          isPlanFetching={isPlanFetching}
+          proPrice={proPrice}
+          isProPriceLoading={isProPriceLoading}
+          billingNotice={billingNotice}
+          actionLoading={loading}
+          onUpgrade={goCheckout}
+          onManage={goPortal}
+          onRefresh={() => { void refetch() }}
+          onDismissNotice={dismissNotice}
+        />
+      </Suspense>
     )
   }
 
@@ -249,6 +292,21 @@ export default function PricingPage() {
         <div className="flex items-center justify-between gap-gutter-md rounded-xl border border-light-outline-variant/40 bg-light-surface-container-low px-gutter-md py-3">
           <p className="font-body text-body-sm text-light-on-surface-variant">
             Checkout cancelled. Your current plan is unchanged.
+          </p>
+          <button
+            type="button"
+            onClick={dismissNotice}
+            aria-label="Dismiss notice"
+            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-light-on-surface-variant transition-colors hover:bg-light-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {billingNotice === 'success' && (
+        <div className="flex items-center justify-between gap-gutter-md rounded-xl border border-light-primary/30 bg-light-primary/5 px-gutter-md py-3">
+          <p className="font-body text-body-sm text-light-on-surface">
+            Subscription updated. Your plan status will refresh shortly.
           </p>
           <button
             type="button"
@@ -353,3 +411,6 @@ export default function PricingPage() {
     </div>
   )
 }
+
+
+

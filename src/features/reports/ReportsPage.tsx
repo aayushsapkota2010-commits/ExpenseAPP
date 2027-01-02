@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
@@ -8,6 +8,8 @@ import { formatCurrency } from '../../shared/utils/currency'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { toast } from 'sonner'
 import { arrayBufferToBase64, isNativeApp, shareExportFile } from '../../lib/native/platform'
+
+const NativeReportsView = lazy(() => import('../native/views/NativeReportsView'))
 
 const COLORS = ['#0F766E', '#006C49', '#6CF8BB', '#A6F2D1', '#6F7973', '#B45309', '#823F3A']
 
@@ -51,6 +53,7 @@ function baseAmount(expense: any) {
 export default function ReportsPage() {
   const { householdId, household, isLoading: householdLoading } = useHousehold()
   const [period, setPeriod] = useState<'month' | '3m' | '6m' | 'all'>('all')
+  const [exportingPdf, setExportingPdf] = useState(false)
 
   const { data: expenses = [], isLoading: expensesLoading } = useQuery({
     queryKey: ['reports', 'expenses', householdId],
@@ -66,11 +69,11 @@ export default function ReportsPage() {
 
   const isLoading = householdLoading || expensesLoading
 
-  if (isLoading) return <ReportsSkeleton />
+  if (!isNativeApp() && isLoading) return <ReportsSkeleton />
 
   const currency = household?.currency_code || dominantCurrency(expenses) || 'INR'
 
-  if (!householdId) {
+  if (!isNativeApp() && !householdId) {
     return (
       <div className="flex flex-col items-center justify-center rounded-2xl bg-light-surface-container-lowest px-6 py-20 text-center">
         <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-light-surface-container-low text-light-on-surface-variant">
@@ -289,6 +292,48 @@ export default function ReportsPage() {
       return
     }
     doc.save(pdfFilename)
+  }
+
+  if (isNativeApp()) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex flex-col gap-4">
+            <div className="h-9 animate-pulse rounded-full bg-[var(--nat-surface-soft)]" />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="h-24 animate-pulse rounded-[16px] bg-[var(--nat-surface-soft)]" />
+              <div className="h-24 animate-pulse rounded-[16px] bg-[var(--nat-surface-soft)]" />
+            </div>
+          </div>
+        }
+      >
+        <NativeReportsView
+          isLoading={isLoading}
+          hasHousehold={Boolean(householdId)}
+          period={period}
+          onPeriodChange={setPeriod}
+          currency={currency}
+          totalFiltered={totalFiltered}
+          thisMonthTotal={thisMonthTotal}
+          transactionCount={filteredExpenses.length}
+          periodLabel={PERIOD_LABEL[period]}
+          pieData={pieData}
+          pieTotal={pieTotal}
+          monthly={monthly}
+          maxMonthly={maxMonthly}
+          hasFilteredExpenses={filteredExpenses.length > 0}
+          onExportCsv={() => void exportToCSV()}
+          onExportPdf={() => {
+            if (exportingPdf) return
+            setExportingPdf(true)
+            void exportToPDF()
+              .catch((error: any) => toast.error(error?.message || 'PDF export failed'))
+              .finally(() => setExportingPdf(false))
+          }}
+          exportingPdf={exportingPdf}
+        />
+      </Suspense>
+    )
   }
 
   return (

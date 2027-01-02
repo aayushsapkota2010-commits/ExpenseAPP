@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { Button } from '../../shared/components/ui/button'
 import { formatCurrency } from '../../shared/utils/currency'
-import { formatDate } from '../../shared/utils/date'
+import { formatDate, formatDateShort } from '../../shared/utils/date'
 import { formatNumber } from '../../shared/utils/formatters'
 import BankAccountLabel from '../../shared/components/BankAccountLabel'
 import { demoBankProvider } from '../../lib/banking/demoBankProvider'
@@ -230,7 +230,7 @@ export default function DashboardPage() {
           linkedBankName={linkedBankName}
           currency={household?.currency_code || dominantCurrency(recentList) || 'INR'}
           greeting={greeting}
-          todayLabel={todayLabel}
+          todayLabel={formatDateShort(bootTime)}
           monthLabel={monthLabel}
           displayName={firstName.charAt(0).toUpperCase() + firstName.slice(1)}
           accountByTransaction={accountByTransaction}

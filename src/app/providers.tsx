@@ -3,13 +3,22 @@ import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { App as CapApp } from '@capacitor/app'
+import { Browser } from '@capacitor/browser'
 import { toast } from 'sonner'
 import { supabase } from '../lib/supabase/client'
 import {
+  APP_SCHEME,
   AUTH_CALLBACK_URL,
+  NATIVE_OAUTH_DONE_EVENT,
   RESET_CALLBACK_URL,
   isNativeApp,
 } from '../lib/native/platform'
+
+let nativeOAuthInProgress = false
+
+function notifyNativeOAuthDone() {
+  window.dispatchEvent(new Event(NATIVE_OAUTH_DONE_EVENT))
+}
 
 interface AuthContextType {
   user: User | null
@@ -94,15 +103,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     const handleDeepLink = async (rawUrl: string) => {
       if (!rawUrl || handledDeepLinks.current.has(rawUrl)) return
-      handledDeepLinks.current.add(rawUrl)
+      let url: URL
       try {
-        const url = new URL(rawUrl)
-        if (!url.protocol.startsWith('com.expensemanager.app')) return
+        url = new URL(rawUrl)
+        if (url.protocol !== `${APP_SCHEME}:`) return
       } catch {
         return
       }
+      handledDeepLinks.current.add(rawUrl)
+      nativeOAuthInProgress = false
 
-      const url = new URL(rawUrl)
+      try {
+        await Browser.close()
+      } catch {
+        // Browser may already be closed.
+      }
+
       const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''))
       const isReset =
         url.host === 'reset-password' ||
@@ -117,6 +133,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         toast.error('Sign-in failed', {
           description: decodeURIComponent(errorDescription || oauthError || 'Authentication was cancelled.').slice(0, 300),
         })
+        notifyNativeOAuthDone()
         return
       }
 
@@ -135,6 +152,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           })
           if (error) throw error
         } else {
+          notifyNativeOAuthDone()
           return
         }
 
@@ -143,6 +161,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         toast.error('Could not complete sign-in', {
           description: (err instanceof Error ? err.message : 'Authentication failed.').slice(0, 300),
         })
+      } finally {
+        notifyNativeOAuthDone()
       }
     }
 
@@ -158,6 +178,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           void supabase.auth.startAutoRefresh()
           void queryClient.invalidateQueries({ queryKey: ['my-plan'] })
           void queryClient.invalidateQueries({ queryKey: ['my-usage'] })
+          if (nativeOAuthInProgress) {
+            nativeOAuthInProgress = false
+            notifyNativeOAuthDone()
+          }
         } else {
           void supabase.auth.stopAutoRefresh()
         }
@@ -182,10 +206,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }
 
   const signInWithGoogle = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
+    const native = isNativeApp()
+    const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/`,
+        redirectTo: native ? AUTH_CALLBACK_URL : `${window.location.origin}/`,
+        skipBrowserRedirect: native,
         queryParams: { prompt: 'select_account' },
       },
     })
@@ -194,6 +220,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         throw new Error('Google sign-in is not enabled yet. Enable the Google provider in Supabase Dashboard → Authentication → Providers.')
       }
       throw error
+    }
+    if (native) {
+      if (!data.url) throw new Error('Could not start Google sign-in.')
+      nativeOAuthInProgress = true
+      try {
+        await Browser.open({ url: data.url })
+      } catch (openError) {
+        nativeOAuthInProgress = false
+        throw openError
+      }
     }
   }
 

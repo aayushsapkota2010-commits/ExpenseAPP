@@ -219,6 +219,18 @@ Reports can export the selected period as CSV or PDF. PDF export is generated in
 - **Pagination**: 5 or 8 rows per page for expenses and bank transactions
 - **PWA**: Offline support with IndexedDB and background sync
 
+## Google Sign-In on Mobile (Android / iOS)
+
+In the native app, Google sign-in opens an in-app browser tab (`@capacitor/browser`) and returns to the app through the `com.expensemanager.app://auth-callback` deep link.
+
+In **Supabase Dashboard → Authentication → URL Configuration → Redirect URLs**, add:
+- `com.expensemanager.app://**` (covers `auth-callback` and `reset-password`)
+- Your web origin, e.g. `http://localhost:5173/**` and your deployed web URL
+
+If `com.expensemanager.app://**` is missing from that allowlist, Supabase falls back to the **Site URL** and opens the web app instead of returning to the mobile app.
+
+Also enable Google under **Authentication → Providers → Google** (with `https://<project-ref>.supabase.co/auth/v1/callback` in Google Cloud Console), then rebuild and sync the native app (`npm run cap:sync`).
+
 ## Troubleshooting
 
 **App shows "Supabase not configured"**: Make sure `.env` file exists with correct values and restart the dev server.

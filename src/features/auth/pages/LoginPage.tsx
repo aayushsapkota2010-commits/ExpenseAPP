@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAuth } from '../../../app/providers'
-import { isNativeApp } from '../../../lib/native/platform'
+import { NATIVE_OAUTH_DONE_EVENT, isNativeApp } from '../../../lib/native/platform'
 import NativeLoginView from '../../native/views/NativeLoginView'
 import { AlertCircle, ArrowRight, LoaderCircle, Lock, Mail, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
@@ -30,6 +30,13 @@ export default function LoginPage() {
   useEffect(() => {
     if (!authLoading && user) navigate('/', { replace: true })
   }, [authLoading, user, navigate])
+
+  useEffect(() => {
+    if (!isNative) return
+    const handleOAuthDone = () => setGoogleLoading(false)
+    window.addEventListener(NATIVE_OAUTH_DONE_EVENT, handleOAuthDone)
+    return () => window.removeEventListener(NATIVE_OAUTH_DONE_EVENT, handleOAuthDone)
+  }, [isNative])
 
   // Hooks must always be called in the same order - useForm before any conditional return
   const {

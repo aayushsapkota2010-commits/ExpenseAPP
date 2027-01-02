@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useForm, type Resolver } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAuth } from '../../../app/providers'
 import { supabase } from '../../../lib/supabase/client'
-import { isNativeApp } from '../../../lib/native/platform'
+import { NATIVE_OAUTH_DONE_EVENT, isNativeApp } from '../../../lib/native/platform'
 import NativeRegisterView, { type NativeRegisterFormValues } from '../../native/views/NativeRegisterView'
 import { AlertCircle, ArrowRight, LoaderCircle, Lock, Mail, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
@@ -54,6 +54,13 @@ export default function RegisterPage() {
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(isNative ? nativeSchema : webSchema) as Resolver<RegisterFormValues>,
   })
+
+  useEffect(() => {
+    if (!isNative) return
+    const handleOAuthDone = () => setGoogleLoading(false)
+    window.addEventListener(NATIVE_OAUTH_DONE_EVENT, handleOAuthDone)
+    return () => window.removeEventListener(NATIVE_OAUTH_DONE_EVENT, handleOAuthDone)
+  }, [isNative])
 
   const onSubmit = async (data: RegisterFormValues) => {
     setLoading(true)

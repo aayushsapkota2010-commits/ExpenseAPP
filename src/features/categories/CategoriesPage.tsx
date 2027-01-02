@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase/client'
 import { useHousehold } from '../../shared/hooks/useHousehold'
 import { Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { isNativeApp } from '../../lib/native/platform'
+
+const NativeCategoriesView = lazy(() => import('../native/views/NativeCategoriesView'))
 
 const pillPrimary =
   'inline-flex cursor-pointer items-center justify-center gap-gutter-sm rounded-full bg-light-primary px-gutter-lg py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-150 hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60'
@@ -61,6 +64,29 @@ export default function CategoriesPage() {
   })
 
   const isLoading = householdLoading || (!!householdId && categoriesLoading)
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="h-40 animate-pulse rounded-[16px] bg-[var(--nat-surface-soft)]" />}>
+        <NativeCategoriesView
+          isLoading={isLoading}
+          hasHousehold={Boolean(householdId)}
+          categories={categories}
+          newName={newName}
+          setNewName={setNewName}
+          createPending={createMutation.isPending}
+          onCreate={() => {
+            const name = newName.trim()
+            if (!name || createMutation.isPending) return
+            createMutation.mutate(name)
+          }}
+          deletePending={deleteMutation.isPending}
+          onDelete={(id) => deleteMutation.mutate(id)}
+        />
+      </Suspense>
+    )
+  }
+
   if (isLoading) return <CategoriesSkeleton />
 
   if (!householdId) {

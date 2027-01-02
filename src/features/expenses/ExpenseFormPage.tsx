@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect } from 'react'
-import { useNavigate, useParams, Link } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -65,6 +65,8 @@ export default function ExpenseFormPage() {
   const { myHouseholdId: householdId, household, isLoading: householdLoading } = useHousehold()
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
+  const preselectedCategoryId = searchParams.get('category_id') || searchParams.get('categoryId') || ''
   const queryClient = useQueryClient()
   const userId = user?.id
   const [loading, setLoading] = useState(false)
@@ -159,7 +161,10 @@ export default function ExpenseFormPage() {
             reset((prev) => ({ ...prev, bank_account_id: accounts[0]?.id || '' }))
           }
         } else {
-          reset((prev) => ({ ...prev, bank_account_id: accounts[0]?.id || '' }))
+          const validPreset = preselectedCategoryId && (cats || []).some((c: any) => c.id === preselectedCategoryId)
+            ? preselectedCategoryId
+            : ''
+          reset((prev) => ({ ...prev, bank_account_id: accounts[0]?.id || '', category_id: validPreset }))
         }
       } catch {
         setCategories([])
@@ -169,7 +174,7 @@ export default function ExpenseFormPage() {
       }
     }
     void loadData()
-  }, [authLoading, householdId, household?.currency_code, householdLoading, id, reset, userId])
+  }, [authLoading, householdId, household?.currency_code, householdLoading, id, preselectedCategoryId, reset, userId])
 
   const scanReceipt = async (file: File) => {
     if (!/^image\//i.test(file.type)) {
@@ -327,6 +332,7 @@ export default function ExpenseFormPage() {
           handleSubmit={handleSubmit}
           onSubmit={onSubmit}
           currency={currency}
+          selectedBankId={selectedBankId}
           selectedCategoryId={selectedCategoryId}
           aiSuggestion={aiSuggestion}
           receiptFile={receiptFile}

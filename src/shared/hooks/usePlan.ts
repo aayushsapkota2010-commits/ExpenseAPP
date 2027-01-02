@@ -20,9 +20,11 @@ export function usePlan() {
   const planQuery = useQuery({
     queryKey: ['my-plan', user?.id],
     enabled: !!user?.id,
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
     queryFn: fetchMyPlan,
-    retry: 1,
+    retry: 2,
   })
 
   const usageQuery = useQuery({

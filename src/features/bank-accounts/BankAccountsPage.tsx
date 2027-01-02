@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { XCircle } from 'lucide-react'
 import { toast } from 'sonner'
@@ -21,8 +21,10 @@ import { importUpiTransactions } from '../../lib/upi/importUpiTransactions'
 import type { UpiSourceApp } from '../../lib/upi/types'
 import { getBankLogo, getUpiLogo } from '../../shared/utils/brandLogos'
 import { formatMaskedAccountNumber } from '../../shared/utils/bankAccounts'
+import { isNativeApp } from '../../lib/native/platform'
 import './bank-accounts-theme.css'
 
+const NativeBankAccountsView = lazy(() => import('../native/views/NativeBankAccountsView'))
 const TRANSACTION_PAGE_SIZES = [5, 10, 25]
 const DEFAULT_CATS = ['Income', 'Food & Dining', 'Bills & Utilities', 'Shopping', 'Transportation', 'Entertainment', 'Other']
 const UPI_APPS: Array<{ id: UpiSourceApp; label: string; short: string; bg: string; fg: string }> = [
@@ -135,7 +137,7 @@ const STATUS_STYLE: Record<string, { badge: string; dot: string; label: string }
 
 export default function BankAccountsPage() {
   const { user } = useAuth()
-  const { householdId } = useHousehold()
+  const { householdId, household } = useHousehold()
   const qc = useQueryClient()
   const userId = user?.id as string | undefined
 
@@ -350,6 +352,71 @@ export default function BankAccountsPage() {
         <span className={cn('w-1.5 h-1.5 rounded-full', style.dot)} aria-hidden="true" />
         {style.label}
       </span>
+    )
+  }
+
+  if (isNativeApp()) {
+    return (
+      <Suspense fallback={<div className="nat-stack"><div className="nat-skeleton h-36" /></div>}>
+        <NativeBankAccountsView
+          isLoading={isLoading}
+          currencyCode={household?.currency_code || (accounts[0] as BankAccount | undefined)?.currency_code || getDisplayCurrency()}
+          accounts={accounts as BankAccount[]}
+          visibleAccounts={visibleAccounts}
+          categoryOptions={categoryOptions}
+          summary={summary}
+          importByTxn={importByTxn}
+          accountById={accountById}
+          filter={filter}
+          setFilter={setFilter}
+          txnPage={currentTxnPage}
+          setTxnPage={setTxnPage}
+          txnPageSize={txnPageSize}
+          setTxnPageSize={setTxnPageSize}
+          paginatedTransactions={paginatedTransactions}
+          filteredCount={filtered.length}
+          totalTxnPages={totalTxnPages}
+          showAdd={showAdd}
+          setShowAdd={setShowAdd}
+          form={form}
+          setForm={setForm}
+          createAccountPending={createAccount.isPending}
+          onCreateAccount={() => createAccount.mutate()}
+          showTxn={showTxn}
+          onShowTxnChange={(open) => {
+            setShowTxn(open)
+            if (!open) setEditingTxn(null)
+          }}
+          editingTxn={editingTxn}
+          txnForm={txnForm}
+          setTxnForm={setTxnForm}
+          txnSaving={createTxn.isPending || updateTxn.isPending}
+          onSaveTxn={() => (editingTxn ? updateTxn.mutate() : createTxn.mutate())}
+          onOpenAddTxn={(accountId?: string) => openAddTxn(accountId)}
+          onOpenEditTxn={(t: BankTransaction) => openEditTxn(t)}
+          onDeleteTxn={(t: BankTransaction) => deleteTxn.mutate(t)}
+          deleteTxnPending={deleteTxn.isPending}
+          showUpi={showUpi}
+          setShowUpi={setShowUpi}
+          onOpenUpi={openUpiImport}
+          upiTargetAccountId={upiTargetAccountId}
+          setUpiTargetAccountId={setUpiTargetAccountId}
+          upiSms={upiSms}
+          setUpiSms={setUpiSms}
+          upiManual={upiManual}
+          setUpiManual={setUpiManual}
+          onImportUpi={(mode: 'sms' | 'manual') => importUpi.mutate(mode)}
+          upiPending={importUpi.isPending}
+          onSyncPending={() => syncPending.mutate()}
+          syncPending={syncPending.isPending}
+          onDeleteAccount={(id: string) => deleteAccount.mutate(id)}
+          deleteAccountPending={deleteAccount.isPending}
+          onGenerateDemo={(accountId: string, days: 30 | 90 | 180) => generateDemo.mutate({ accountId, days })}
+          generateDemoPending={generateDemo.isPending}
+          onResetDemo={(accountId: string) => resetDemo.mutate(accountId)}
+          resetDemoPending={resetDemo.isPending}
+        />
+      </Suspense>
     )
   }
 

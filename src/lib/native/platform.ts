@@ -4,11 +4,53 @@ import { StatusBar, Style } from '@capacitor/status-bar'
 import { Camera, EncodingType } from '@capacitor/camera'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
+import { Browser } from '@capacitor/browser'
 
 export const APP_ID = 'com.expensemanager.app'
 export const APP_SCHEME = APP_ID
 export const AUTH_CALLBACK_URL = `${APP_SCHEME}://auth-callback`
 export const RESET_CALLBACK_URL = `${APP_SCHEME}://reset-password`
+export const NATIVE_OAUTH_DONE_EVENT = 'native-oauth-done'
+export const NATIVE_EXPENSES_CSV_EVENT = 'native-expenses-open-csv'
+
+export type ExpenseDatePreset = 'month' | '30d' | 'all' | 'custom'
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function toLocalDateKey(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+}
+
+export function getCurrentMonthRange(): { from: string; to: string } {
+  const now = new Date()
+  return {
+    from: toLocalDateKey(new Date(now.getFullYear(), now.getMonth(), 1)),
+    to: toLocalDateKey(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
+  }
+}
+
+export function getLast30DaysRange(): { from: string; to: string } {
+  const now = new Date()
+  return {
+    from: toLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29)),
+    to: toLocalDateKey(now),
+  }
+}
+
+export function getExpenseDatePreset(from: string, to: string): ExpenseDatePreset {
+  if (!from && !to) return 'all'
+  const month = getCurrentMonthRange()
+  if (from === month.from && to === month.to) return 'month'
+  const last30 = getLast30DaysRange()
+  if (from === last30.from && to === last30.to) return '30d'
+  return 'custom'
+}
+
+export function getCurrentMonthLabel(): string {
+  return new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+}
 
 export function isNativeApp(): boolean {
   if (Capacitor.isNativePlatform()) return true
@@ -63,6 +105,10 @@ export async function configureNativeChrome(): Promise<void> {
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
+  if (isNativeApp()) {
+    await Browser.open({ url })
+    return
+  }
   window.location.assign(url)
 }
 
@@ -98,6 +144,30 @@ export function arrayBufferToBase64(buffer: ArrayBuffer): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
   }
   return btoa(binary)
+}
+
+export async function shareText(options: { title?: string; text: string; dialogTitle?: string }): Promise<void> {
+  if (isNativeApp()) {
+    try {
+      await Share.share({ title: options.title, text: options.text, dialogTitle: options.dialogTitle })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!/cancel|cancelled|canceled/i.test(message)) throw error
+    }
+    return
+  }
+  if (typeof navigator !== 'undefined' && 'share' in navigator) {
+    try {
+      await navigator.share({ title: options.title, text: options.text })
+      return
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (/cancel|cancelled|canceled/i.test(message)) return
+    }
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard) {
+    await navigator.clipboard.writeText(options.text)
+  }
 }
 
 export async function shareExportFile(options: {
